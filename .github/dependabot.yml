@@ -1,6 +1,11 @@
 # Dependency updates for the detected ecosystems (github-actions from the
 # generic baseline plus gomod detected from the root go.mod). Monorepos with
 # manifests in subdirectories need one entry per directory — add those by hand.
+#
+# Group names follow the fleet convention: codeql-action, artifact-actions,
+# actions, gomod. Codeql and artifact actions include majors because they
+# must move in lockstep; all other groups leave majors ungrouped so an API
+# break stays individually reviewable.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -8,9 +13,24 @@ updates:
     schedule:
       interval: "weekly"
     groups:
-      github-actions:
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
+        update-types: ["major", "minor", "patch"]
+      artifact-actions:
+        patterns:
+          - "actions/upload-artifact"
+          - "actions/download-artifact"
+        update-types: ["major", "minor", "patch"]
+      actions:
         patterns:
           - "*"
+        exclude-patterns:
+          - "github/codeql-action*"
+          - "actions/upload-artifact"
+          - "actions/download-artifact"
+        update-types: ["minor", "patch"]
+
   - package-ecosystem: "gomod"
     directory: "/"
     schedule:
@@ -19,3 +39,4 @@ updates:
       gomod:
         patterns:
           - "*"
+        update-types: ["minor", "patch"]
