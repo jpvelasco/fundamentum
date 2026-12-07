@@ -1,0 +1,51 @@
+name: Dependabot Auto-Merge
+
+on:
+  pull_request:
+    branches: ["main"]
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Fetch Dependabot metadata
+        id: meta
+        uses: dependabot/fetch-metadata@21025c705c08248db411dc16f3619e6b5f9ea21a  # v2
+        with:
+          github-token: "${{ secrets.GITHUB_TOKEN }}"
+
+      - name: Check for guarded paths
+        id: guard
+        run: |
+          changed=$(gh pr diff ${{ github.event.pull_request.number }} --name-only)
+          # Refuse auto-merge if the PR touches release.yml (OIDC trusted
+          # publishing + provenance). A bot should not merge changes to that
+          # path even when the bump is a patch.
+          if echo "$changed" | grep -qF '.github/workflows/release.yml'; then
+            echo "guarded=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::PR touches release.yml — skipping auto-merge"
+          else
+            echo "guarded=false" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Enable auto-merge
+        if: steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.update-type == 'version-update:semver-minor'
+        run: |
+          if [ "${{ steps.guard.outputs.guarded }}" = "true" ]; then
+            echo "Skipping auto-merge: PR touches guarded release/publish paths"
+            exit 0
+          fi
+          gh pr merge ${{ github.event.pull_request.number }} --auto --squash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
