@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-07
+
+**Patch release.** Syncs embedded templates with live workflows and aligns Dependabot grouping.
+
+### Changed
+
+- **Dependabot groups follow the fleet convention.** Codeql-action and artifact actions move in lockstep (majors included); all other action groups are minor/patch only, so a major bump stays individually reviewable. The gomod group is minor/patch only (#316).
+- **Embedded CI templates sync with live workflow pins.** setup-go v7.0.0→v7.1.0, setup-node v7.1.0→v7.2.0, and codeql-action v4.39.1→v4.39.5 now match across live workflows and shipped templates (#318).
+
+### Added
+
+- **Gated Dependabot auto-merge workflow.** Patch and minor bumps auto-merge after required checks pass; majors and any PR touching `release.yml` are refused (#316).
+
 ## [0.8.1] - 2026-11-16
 
 **Patch release.** Publishes the npm packages that 0.8.0 did not.
