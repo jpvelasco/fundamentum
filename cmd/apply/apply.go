@@ -78,7 +78,11 @@ func run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	client := newClient(token, globals.Verbose)
-	return runWithClient(client, owner, repo, cmd.InOrStdin(), cmd.OutOrStdout())
+	err = runWithClient(client, owner, repo, cmd.InOrStdin(), cmd.OutOrStdout())
+	if globals.Verbose {
+		client.PrintUsage(cmd.ErrOrStderr())
+	}
+	return err
 }
 
 // RunWithClientForMCP runs the non-interactive apply flow for the MCP server:
