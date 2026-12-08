@@ -1049,6 +1049,28 @@ func inferSolo(got *Ruleset) bool {
 	return !mapBool(params, "require_code_owner_review")
 }
 
+// ReviewProfile names the review profile a live ruleset enforces and what
+// it asks of approvers, so audit can say which baseline it judged against.
+// Empty when the ruleset has no pull_request rule. A team profile demanding
+// approvals notes the solo escape hatch, because a single-maintainer repo
+// cannot satisfy it (GitHub forbids self-approval).
+func ReviewProfile(got *Ruleset) string {
+	pr := ruleByType(got, "pull_request")
+	if pr == nil {
+		return ""
+	}
+	params, _ := pr["parameters"].(map[string]any)
+	n := mapInt(params, "required_approving_review_count")
+	if inferSolo(got) {
+		return fmt.Sprintf("solo profile, %d required approvals", n)
+	}
+	detail := fmt.Sprintf("team profile, %d required approvals with code-owner review", n)
+	if n > 0 {
+		detail += " (a repo with one maintainer cannot merge under this; re-apply and answer solo)"
+	}
+	return detail
+}
+
 func hasAllChecks(got *Ruleset, want []string) bool {
 	if len(want) == 0 {
 		return true

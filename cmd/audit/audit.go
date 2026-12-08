@@ -321,7 +321,7 @@ func branchCheck(plan github.RulesetPlan, classicExists, protectionUnavailable, 
 	}
 	switch {
 	case plan.Exists && len(plan.Drift) == 0:
-		return check{Name: name, Status: statusPass}
+		return check{Name: name, Status: statusPass, Detail: github.ReviewProfile(plan.Live)}
 	case plan.Exists:
 		return check{Name: name, Status: statusFail, Detail: "weaker than baseline: " + strings.Join(plan.Drift, ", ")}
 	case classicExists:

@@ -3,6 +3,7 @@ package github
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -644,5 +645,34 @@ func TestSoloLockoutIsDriftAndCleared(t *testing.T) {
 			mapBool(kept, "require_last_push_approval") != mapBool(params, "require_last_push_approval") {
 			t.Errorf("%s: team reconcile must preserve live values, got %v", name, kept)
 		}
+	}
+}
+
+func TestReviewProfile(t *testing.T) {
+	pr := func(codeOwner bool, approvals int) *Ruleset {
+		return &Ruleset{Rules: []map[string]any{{"type": "pull_request", "parameters": map[string]any{
+			"require_code_owner_review":       codeOwner,
+			"required_approving_review_count": float64(approvals),
+		}}}}
+	}
+	cases := []struct {
+		name string
+		live *Ruleset
+		want string
+	}{
+		{"no pull_request rule", &Ruleset{}, ""},
+		{"nil ruleset", nil, ""},
+		{"solo", pr(false, 0), "solo profile, 0 required approvals"},
+		{"team with approvals warns", pr(true, 1), "re-apply and answer solo"},
+		{"team without approvals does not warn", pr(true, 0), "team profile, 0 required approvals with code-owner review"},
+	}
+	for _, tc := range cases {
+		got := ReviewProfile(tc.live)
+		if tc.want == "" && got != "" || !strings.Contains(got, tc.want) {
+			t.Errorf("%s: ReviewProfile = %q, want containing %q", tc.name, got, tc.want)
+		}
+	}
+	if got := ReviewProfile(pr(true, 0)); strings.Contains(got, "re-apply") {
+		t.Errorf("0-approval team must not warn: %q", got)
 	}
 }
