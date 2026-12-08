@@ -210,6 +210,10 @@ jobs:
             echo "No coverage statements measured; skipping floor check"
             exit 0
           fi
+          if ! [[ "${COVERAGE_FLOOR}" =~ ^[0-9]+$ ]]; then
+            echo "::error::COVERAGE_FLOOR must be an integer percentage, got '${COVERAGE_FLOOR}'"
+            exit 1
+          fi
           echo "Coverage: ${TOTAL}% (floor: ${COVERAGE_FLOOR}%)"
           if [ "${TOTAL}" -lt "${COVERAGE_FLOOR}" ]; then
             echo "Coverage below ${COVERAGE_FLOOR}% threshold"
