@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jpvelasco/fundamentum/internal/overrides"
 	"io"
 	"math"
 	"net/http"
@@ -40,6 +41,8 @@ type Client struct {
 	// it is never refreshed after a write, so callers use it only before
 	// mutating a repo.
 	workflows map[string]map[string]string
+	// overridesCache holds each repo's parsed overrides file (see Overrides).
+	overridesCache map[string]overrides.Set
 	// stats counts requests and tracks the last rate-limit headers. It is a
 	// pointer so the client copies made for quiet or long-timeout requests
 	// share one tally.

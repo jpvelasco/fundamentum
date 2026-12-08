@@ -128,6 +128,17 @@ Two guardrails apply: the run **refuses a bot or app token** (it must be driven 
 
 > **Scope:** the profile hardens repository **settings and shipped templates**. It does **not** vet the code that automation writes — a bot-managed repo still needs review of what its bots merge, exactly as any repo does.
 
+## Intentional overrides
+
+`audit` WARNs when a shipped file differs from its template. When the difference is deliberate, record it in `.github/fundamentum-overrides.txt` (reviewed like any other file):
+
+```text
+.github/dependabot.yml  sha256:<64 hex>  # custom update groups
+legacy-priority-labels  ignore           # not migrating off P0/P1/P2
+```
+
+A pinned file reports `PASS — intentional override` and `apply` leaves it alone, but any later edit changes its hash and WARNs again (the report prints the line to re-record), so only reviewed differences go quiet.
+
 ## Managed priority labels
 
 Apply manages these four labels by default. Priority measures importance; effort and size belong in the issue body or a milestone.

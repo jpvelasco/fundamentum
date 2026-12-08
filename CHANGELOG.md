@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Reviewed local overrides (#353).** A repo can record `.github/fundamentum-overrides.txt` —
+  `<path> sha256:<hex> # reason` pins the exact content a maintainer accepted, and
+  `legacy-priority-labels ignore # reason` silences the P0/P1/P2 migration advice. `audit` reports a
+  pinned file as `PASS — intentional override`, still WARNs on any file edited after its review (and
+  prints the line to record), and `apply` leaves a pinned file untouched.
+
 ### Changed
 
 - **`audit` names the review profile it judged `protect-main` against (#351).** A passing row now
