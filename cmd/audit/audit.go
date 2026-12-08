@@ -12,6 +12,7 @@ import (
 	"github.com/jpvelasco/fundamentum/cmd/globals"
 	"github.com/jpvelasco/fundamentum/cmd/util"
 	"github.com/jpvelasco/fundamentum/internal/github"
+	"github.com/jpvelasco/fundamentum/internal/overrides"
 	"github.com/jpvelasco/fundamentum/internal/steps"
 	"github.com/jpvelasco/fundamentum/internal/templates"
 )
@@ -450,7 +451,7 @@ func fileCheck(client *github.Client, owner, repo, path string, want []byte) che
 	case "skip":
 		return check{Name: path, Status: statusPass}
 	case "update":
-		return check{Name: path, Status: statusWarn, Detail: "content differs from template (" + detail + ")"}
+		return driftCheck(client, owner, repo, path, "content differs from template ("+detail+")")
 	default:
 		// Missing at the canonical path — a legacy alias still counts.
 		exists, err := client.AnyFileExists(owner, repo, otherAuditAliases(path))
@@ -462,6 +463,33 @@ func fileCheck(client *github.Client, owner, repo, path string, want []byte) che
 		}
 		return check{Name: path, Status: statusFail, Detail: "missing"}
 	}
+}
+
+// driftCheck judges a shipped file whose content differs from the template
+// against the repo's reviewed overrides: an override pinned to exactly this
+// content is PASS, an override for older content or no override is a WARN —
+// the latter naming the line that would record the difference as reviewed.
+// An unreadable overrides file or live file degrades to the plain WARN.
+func driftCheck(client *github.Client, owner, repo, path, drift string) check {
+	warn := check{Name: path, Status: statusWarn, Detail: drift}
+	set, err := client.Overrides(owner, repo)
+	if err != nil {
+		warn.Detail += "; " + err.Error()
+		return warn
+	}
+	live, ok, err := client.ReadFileContents(owner, repo, path)
+	if err != nil || !ok {
+		return warn
+	}
+	switch verdict, entry := set.Decide(path, live); verdict {
+	case overrides.Accepted:
+		return check{Name: path, Status: statusPass, Detail: "intentional override" + entry.Note()}
+	case overrides.Stale:
+		warn.Detail += "; changed since its override was reviewed — re-review, then update " + overrides.Path + " to: " + overrides.Line(path, live)
+	default:
+		warn.Detail += "; if intentional, record it in " + overrides.Path + ": " + overrides.Line(path, live)
+	}
+	return warn
 }
 
 // otherAuditAliases returns the alias variants for a path (the canonical

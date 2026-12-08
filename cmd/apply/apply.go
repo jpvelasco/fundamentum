@@ -13,6 +13,7 @@ import (
 	"github.com/jpvelasco/fundamentum/cmd/util"
 	"github.com/jpvelasco/fundamentum/internal/config"
 	"github.com/jpvelasco/fundamentum/internal/github"
+	"github.com/jpvelasco/fundamentum/internal/overrides"
 	"github.com/jpvelasco/fundamentum/internal/steps"
 	"github.com/jpvelasco/fundamentum/internal/templates"
 	"github.com/jpvelasco/fundamentum/internal/wizard"
@@ -910,10 +911,30 @@ func fileItemAction(c *github.Client, owner, repo, path, content string) (wizard
 		if path == CIWorkflowPath && !namedInOnly(path) {
 			return wizard.ActionSkip, repoOwnedCIDetail(c, owner, repo, content), nil
 		}
+		if reason, ok := acceptedOverride(c, owner, repo, path); ok {
+			return wizard.ActionSkip, "intentional override" + reason, nil
+		}
 		return wizard.ActionUpdate, "content differs (" + detail + ")", nil
 	default:
 		return wizard.ActionCreate, "", nil
 	}
+}
+
+// acceptedOverride reports whether the repo's file at path is exactly the
+// content its overrides file pinned as reviewed, returning the reason note.
+// Apply must not overwrite a reviewed override. Any read problem means "not
+// accepted": apply then plans the normal update.
+func acceptedOverride(c *github.Client, owner, repo, path string) (string, bool) {
+	set, err := c.Overrides(owner, repo)
+	if err != nil || !set.Has(path) {
+		return "", false
+	}
+	live, ok, err := c.ReadFileContents(owner, repo, path)
+	if err != nil || !ok {
+		return "", false
+	}
+	verdict, entry := set.Decide(path, live)
+	return entry.Note(), verdict == overrides.Accepted
 }
 
 func codeOwnerLine(owner string, org bool) string {

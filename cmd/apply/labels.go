@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"github.com/jpvelasco/fundamentum/internal/github"
+	"github.com/jpvelasco/fundamentum/internal/overrides"
 	"github.com/jpvelasco/fundamentum/internal/steps"
 	"github.com/jpvelasco/fundamentum/internal/wizard"
 )
@@ -14,15 +15,22 @@ func labelItems(c *github.Client, owner, repo string, selector steps.Selector, s
 		return []wizard.Item{optedOutItem("Priority labels", steps.Labels, selector)}, nil
 	}
 	var live []github.Label
+	silenced := false
 	if c != nil {
 		var err error
 		live, err = c.ListLabels(owner, repo)
 		if err != nil {
 			return nil, err
 		}
+		// A malformed overrides file only loses the opt-out; apply goes on.
+		if set, err := c.Overrides(owner, repo); err == nil {
+			silenced = set.Ignored(overrides.LegacyLabels)
+		}
 	}
-	for _, advice := range github.PriorityMigrationAdvice(live) {
-		_, _ = fmt.Fprintln(stdout, "  ⚠ "+advice)
+	if !silenced {
+		for _, advice := range github.PriorityMigrationAdvice(live) {
+			_, _ = fmt.Fprintln(stdout, "  ⚠ "+advice)
+		}
 	}
 	var items []wizard.Item
 	for _, wanted := range github.PriorityLabels() {
