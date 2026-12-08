@@ -58,9 +58,13 @@ func (c *Client) Usage() string {
 	return out
 }
 
-// PrintUsage writes the Usage line; --verbose callers show it after a run so
-// the cost of a command is visible next to the quota it drew from.
+// PrintUsage writes the Usage line for a --verbose client so the cost of a
+// command is visible next to the quota it drew from; quiet clients print
+// nothing.
 func (c *Client) PrintUsage(w io.Writer) {
+	if !c.Verbose {
+		return
+	}
 	if usage := c.Usage(); usage != "" {
 		_, _ = fmt.Fprintf(w, "\n  %s\n", usage)
 	}

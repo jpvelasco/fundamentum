@@ -90,6 +90,11 @@ func TestUsageReportsCallsAndQuota(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	c.PrintUsage(&buf)
+	if buf.Len() != 0 {
+		t.Errorf("a quiet client must print nothing, got %q", buf.String())
+	}
+	c.Verbose = true
+	c.PrintUsage(&buf)
 	if !strings.Contains(buf.String(), "2 API calls") {
 		t.Errorf("PrintUsage wrote %q", buf.String())
 	}

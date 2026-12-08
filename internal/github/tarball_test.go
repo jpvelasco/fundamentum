@@ -9,11 +9,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 type tarEntry struct {
 	name, body, link string
 	typeflag         byte
+}
+
+// serveBytes writes a binary fixture through ServeContent, not ResponseWriter.Write.
+func serveBytes(w http.ResponseWriter, r *http.Request, b []byte) {
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(b))
 }
 
 func buildTarball(t *testing.T, entries ...tarEntry) []byte {
@@ -71,7 +77,7 @@ func TestReadTarballBlobs(t *testing.T) {
 		if r.URL.Path != "/repos/o/r/tarball/abc" {
 			t.Errorf("unexpected path %s", r.URL.Path)
 		}
-		_, _ = w.Write(archive)
+		serveBytes(w, r, archive)
 	}))
 	defer srv.Close()
 	got := NewClient("token", false).WithBaseURL(srv.URL).readTarballBlobs("/repos/o/r", "abc", want)
@@ -89,7 +95,7 @@ func TestReadTarballBlobsFailuresReturnEmpty(t *testing.T) {
 		"not found": http.NotFound,
 		"not gzip":  func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("plain text")) },
 		"truncated": func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write([]byte{0x1f, 0x8b, 0x08, 0, 0, 0, 0, 0, 0, 0xff, 0x01})
+			serveBytes(w, r, []byte{0x1f, 0x8b, 0x08, 0, 0, 0, 0, 0, 0, 0xff, 0x01})
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -120,7 +126,7 @@ func TestTrackedTreeUsesTarball(t *testing.T) {
 				map[string]any{"path": ".hidden", "type": "blob", "sha": ignoredID},
 			}}
 		case "/repos/o/r/tarball/head":
-			_, _ = w.Write(archive)
+			serveBytes(w, r, archive)
 			return
 		case "/repos/o/r/git/blobs/" + ignoredID:
 			blobReads++
@@ -139,5 +145,14 @@ func TestTrackedTreeUsesTarball(t *testing.T) {
 	}
 	if blobReads != 1 {
 		t.Errorf("blob API reads = %d, want 1 (only the export-ignored file)", blobReads)
+	}
+}
+
+func TestReadTarballBlobsUnreachableServer(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	c := NewClient("token", false).WithBaseURL(srv.URL)
+	srv.Close()
+	if got := c.readTarballBlobs("/repos/o/r", "abc", map[string]bool{"x": true}); len(got) != 0 {
+		t.Errorf("got %v, want empty when the archive cannot be fetched", got)
 	}
 }

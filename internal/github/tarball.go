@@ -3,6 +3,7 @@ package github
 import (
 	"archive/tar"
 	"compress/gzip"
+	// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-sha1, go.lang.security.audit.crypto.blocklist-sha1
 	"crypto/sha1" // #nosec G505 -- git object ids are SHA-1 by definition; used for identity, not security
 	"encoding/hex"
 	"errors"
@@ -87,6 +88,7 @@ func (c *Client) readTarballBlobs(base, commit string, want map[string]bool) map
 
 // gitBlobID is the object id git assigns to a blob with this content.
 func gitBlobID(data []byte) string {
+	// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-sha1
 	h := sha1.New() // #nosec G401 -- git object id, not a security primitive
 	_, _ = fmt.Fprintf(h, "blob %d\x00", len(data))
 	_, _ = h.Write(data)

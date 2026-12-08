@@ -71,9 +71,7 @@ func run(cmd *cobra.Command, args []string) error {
 	}
 	client := newClient(token, globals.Verbose)
 	err = runWithClient(client, owner, repo, cmd.OutOrStdout())
-	if globals.Verbose {
-		client.PrintUsage(cmd.ErrOrStderr())
-	}
+	client.PrintUsage(cmd.ErrOrStderr())
 	return err
 }
 
