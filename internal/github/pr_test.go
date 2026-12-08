@@ -432,7 +432,7 @@ func TestApplyViaPR_ReusesOpenPR(t *testing.T) {
 				t.Errorf("head filter = %q, want owner:harden-main", got)
 			}
 			if openPR {
-				_, _ = w.Write([]byte(`[{"number":42}]`))
+				_, _ = w.Write([]byte(`[{"number":42,"base":{"ref":"main"}}]`))
 				return
 			}
 			_, _ = w.Write([]byte(`[]`))
@@ -487,6 +487,21 @@ func TestApplyViaPR_ReusesOpenPR(t *testing.T) {
 			t.Errorf("refs created=%d PRs created=%d PRs patched=%d, want 1/1/1", refsCreated, prsCreated, prsPatched)
 		}
 	})
+}
+
+func TestApplyViaPR_RefusesForeignBasePR(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("must not mutate when the open PR targets another base: %s %s", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`[{"number":5,"base":{"ref":"develop"}}]`))
+	})
+	testWithServer(t, handler, nil, func(c *Client) {
+		_, _, err := c.ApplyViaPR("owner", "repo", "main", []FileChange{{Path: "a", Content: []byte("x")}}, PRMeta{}, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "PR #5") {
+			t.Errorf("err = %v, want refusal naming PR #5", err)
+		}
+	}, nil)
 }
 
 func TestApplyViaPR_ListPRsFailure(t *testing.T) {

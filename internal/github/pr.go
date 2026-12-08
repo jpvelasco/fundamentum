@@ -101,20 +101,23 @@ func HardenBranch(defaultBranch string) string {
 	return "harden-" + defaultBranch
 }
 
-// OpenPRForBranch returns the number of the open PR whose head is branch, or
-// 0 when there is none.
-func (c *Client) OpenPRForBranch(owner, repo, branch string) (int, error) {
+// OpenPRForBranch returns the number and base branch of the open PR whose
+// head is branch, or 0 when there is none.
+func (c *Client) OpenPRForBranch(owner, repo, branch string) (int, string, error) {
 	var prs []struct {
 		Number int `json:"number"`
+		Base   struct {
+			Ref string `json:"ref"`
+		} `json:"base"`
 	}
 	path := repoPath(owner, repo) + "/pulls?state=open&per_page=1&head=" + url.QueryEscape(owner+":"+branch)
 	if err := c.getDecode(path, "list PRs for "+branch, &prs); err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	if len(prs) == 0 {
-		return 0, nil
+		return 0, "", nil
 	}
-	return prs[0].Number, nil
+	return prs[0].Number, prs[0].Base.Ref, nil
 }
 
 // UpdatePullRequest rewrites the title and body of an open PR.
@@ -147,9 +150,14 @@ func (c *Client) ApplyViaPR(owner, repo, defaultBranch string, changes []FileCha
 		return 0, false, nil
 	}
 	branch := HardenBranch(defaultBranch)
-	existing, err := c.OpenPRForBranch(owner, repo, branch)
+	existing, base, err := c.OpenPRForBranch(owner, repo, branch)
 	if err != nil {
 		return 0, false, err
+	}
+	// Only adopt a PR aimed at the default branch; anything else on this
+	// branch is not ours to rewrite.
+	if existing > 0 && base != defaultBranch {
+		return 0, false, fmt.Errorf("open PR #%d from %s targets %q, not %q — close it or rename its branch, then re-run", existing, branch, base, defaultBranch)
 	}
 	if existing == 0 {
 		// A leftover branch from a merged or closed PR would 422 the create.

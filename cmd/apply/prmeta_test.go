@@ -51,7 +51,7 @@ func TestApplyFilesViaPR_UpdatesOpenPR(t *testing.T) {
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pulls"):
-			_, _ = w.Write([]byte(`[{"number":9}]`))
+			_, _ = w.Write([]byte(`[{"number":9,"base":{"ref":"main"}}]`))
 		case r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/pulls/9"):
 			_, _ = w.Write([]byte(`{}`))
 		default:
