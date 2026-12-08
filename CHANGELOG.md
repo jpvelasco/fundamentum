@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Path-scoped and inline PII exemptions (#358).** `.github/pii-allowlist.txt` accepts
+  `path: <glob>` entries (e.g. `**/*_test.go`, `docs/**`) that exempt every identifier shape in
+  matching files, and the `pii-gate:ignore` marker waives one line. Whole-tree globs are refused,
+  exact-value entries are unchanged, and each run summarizes what the exemptions waved through.
+
 - **Reviewed local overrides (#353).** A repo can record `.github/fundamentum-overrides.txt` —
   `<path> sha256:<hex> # reason` pins the exact content a maintainer accepted, and
   `legacy-priority-labels ignore # reason` silences the P0/P1/P2 migration advice. `audit` reports a
