@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-08
+
+**Patch release.** Unblocks solo maintainers and stops the PII gate flagging obvious test fixtures.
+
 ### Fixed
 
 - **Solo maintainers are no longer locked out by approval requirements.** A solo
@@ -494,7 +498,8 @@ defaults for public repos, and CI hardening across coverage and fork handling.
 
 - **README badge suite.** CI, release, Go version, npm version/downloads, Codecov, and Codacy coverage/grade badges (Go Report Card excluded — service retired).
 
-[Unreleased]: https://github.com/jpvelasco/fundamentum/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/jpvelasco/fundamentum/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.9.1
 [0.9.0]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.9.0
 [0.8.2]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.8.2
 [0.8.1]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.8.1
