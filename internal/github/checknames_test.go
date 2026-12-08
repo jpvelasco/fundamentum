@@ -33,6 +33,8 @@ func TestWorkflowChecks(t *testing.T) {
 		{"expression matrix is inexact", map[string]string{"a.yml": "jobs:\n  b:\n    strategy:\n      matrix: ${{ fromJSON(needs.x.outputs.m) }}\n"}, []string{}, false},
 		{"reusable workflow is inexact", map[string]string{"a.yml": "jobs:\n  b:\n    uses: ./.github/workflows/r.yml\n"}, []string{}, false},
 		{"unresolved expression is inexact", map[string]string{"a.yml": "jobs:\n  b:\n    name: ${{ inputs.n }}\n"}, []string{}, false},
+		{"strategy without matrix", map[string]string{"a.yml": "jobs:\n  b:\n    strategy:\n      fail-fast: false\n"}, []string{"b"}, true},
+		{"job of wrong shape is inexact", map[string]string{"a.yml": "jobs:\n  b: 5\n"}, []string{}, false},
 		{"invalid yaml is inexact", map[string]string{"a.yml": "jobs: [\n"}, []string{}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -48,5 +50,20 @@ func TestEmittedChecksMissing(t *testing.T) {
 	e := WorkflowChecks(map[string]string{"a.yml": "jobs:\n  t:\n    name: Test\n"})
 	if got := e.Missing([]string{"Test", "Lint"}); !reflect.DeepEqual(got, []string{"Lint"}) {
 		t.Fatalf("missing = %v", got)
+	}
+}
+
+func TestRequiredContexts(t *testing.T) {
+	rs := &Ruleset{Rules: []map[string]any{
+		{"type": "deletion"},
+		{"type": "required_status_checks", "parameters": map[string]any{"required_status_checks": []any{
+			map[string]any{"context": "Lint"}, map[string]any{"integration_id": 1}, "junk", map[string]any{"context": "Test"},
+		}}},
+	}}
+	if got := RequiredContexts(rs); !reflect.DeepEqual(got, []string{"Lint", "Test"}) {
+		t.Fatalf("contexts = %v", got)
+	}
+	if RequiredContexts(&Ruleset{}) != nil || RequiredContexts(nil) != nil {
+		t.Fatal("no required_status_checks rule must yield nil")
 	}
 }

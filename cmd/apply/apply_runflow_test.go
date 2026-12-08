@@ -920,3 +920,21 @@ func TestRunWithClient_DropsUnreportableDefaultChecks(t *testing.T) {
 		t.Errorf("ruleset must not require unreportable defaults, posted: %s", posted)
 	}
 }
+
+// A workflow listing that fails (not a 404) aborts the plan: required checks
+// cannot be verified, so nothing is guessed.
+func TestRunWithClient_WorkflowReadError(t *testing.T) {
+	flow := runFlowHandler()
+	srv, c := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/contents/.github/workflows") {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		flow.ServeHTTP(w, r)
+	})
+	defer srv.Close()
+	err := runWithClient(c, "owner", "repo", newLineReader("solo\ny\n"), &strings.Builder{})
+	if err == nil || !strings.Contains(err.Error(), "read workflows to verify required checks") {
+		t.Fatalf("expected workflow read error, got %v", err)
+	}
+}

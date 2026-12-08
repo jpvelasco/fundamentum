@@ -833,3 +833,17 @@ func TestReportableChecksCheck(t *testing.T) {
 		})
 	}
 }
+
+func TestAudit_WorkflowReadError(t *testing.T) {
+	resetAuditGlobals(t)
+	_, err := runAuditWithHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == workflowsDirPath {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		writePassingAudit(t, w, r, true, true)
+	})
+	if err == nil || !strings.Contains(err.Error(), "read workflows to verify required checks") {
+		t.Fatalf("expected workflow read error, got %v", err)
+	}
+}
