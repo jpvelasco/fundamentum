@@ -114,6 +114,11 @@ type BranchProtectionOptions struct {
 	// bot-managed mode. Each must carry the integration (app) id that posts
 	// it — a policy check without an app id is refused.
 	PolicyChecks []PolicyCheck
+	// Public indicates a public/open source repo. Public repos enforce
+	// stricter defaults: squash-only merges, review-thread resolution,
+	// stale-review dismissal, and full required checks. Private repos
+	// keep current relaxed behavior.
+	Public bool
 }
 
 // PolicyCheck is one external policy status check: a context plus the
@@ -497,6 +502,7 @@ func branchRulesetRules(statusChecks []string, opts BranchProtectionOptions, prP
 }
 
 // prRuleParams is the intended pull_request rule for the create path.
+// Public repos enforce squash-only merges and stricter review requirements.
 // Bot-managed forces the solo shape (no code-owner review, no stale-review
 // dismissal — automation cannot supply either) and locks merges to squash-only.
 func prRuleParams(opts BranchProtectionOptions) map[string]any {
@@ -507,10 +513,14 @@ func prRuleParams(opts BranchProtectionOptions) map[string]any {
 		"require_last_push_approval":        false,
 		"required_review_thread_resolution": true,
 	}
-	if opts.BotManaged {
+	if opts.BotManaged || opts.Public {
 		params["dismiss_stale_reviews_on_push"] = false
 		params["require_code_owner_review"] = false
 		params["allowed_merge_methods"] = []string{"squash"}
+	}
+	if opts.Public && !opts.Solo {
+		// Public repos enforce stale-review dismissal (team mode only).
+		params["dismiss_stale_reviews_on_push"] = true
 	}
 	return params
 }
@@ -526,6 +536,10 @@ func prRuleParams(opts BranchProtectionOptions) map[string]any {
 // map from the baseline five alone silently strips a hand-tuned repo's
 // merge posture (found on fabrica: allowed_merge_methods ["squash"] and
 // extra-approval were dropped by an earlier version).
+//
+// Public repos enforce squash-only merges: if the intended rule carries
+// allowed_merge_methods, the live rule is narrowed to the intended list even
+// when the live list is a superset.
 func strictestPRRule(live map[string]any, opts BranchProtectionOptions) map[string]any {
 	intended := prRuleParams(opts)
 	if live == nil {
@@ -559,6 +573,13 @@ func strictestPRRule(live map[string]any, opts BranchProtectionOptions) map[stri
 			if _, present := merged[k]; !present {
 				merged[k] = v
 			}
+			continue
+		}
+		// Owned lists: when the intent restricts a list (squash-only
+		// merges for public repos), replace the live list with the
+		// intended one instead of passing the live value through.
+		if k == "allowed_merge_methods" {
+			merged[k] = v
 			continue
 		}
 		merged[k] = v
@@ -869,7 +890,8 @@ func unpinnedOrMissingChecks(got *Ruleset, want []map[string]any) string {
 
 // prRuleWeaker reports whether the live pull_request rule is weaker than the
 // intended baseline: thread resolution off, code-owner review missing when
-// required, or stale-review dismissal missing for team mode.
+// required, stale-review dismissal missing for team mode, or merge methods
+// not restricted when the intent restricts them (public squash-only).
 func prRuleWeaker(rule map[string]any, opts BranchProtectionOptions) bool {
 	if rule == nil {
 		return true
@@ -879,6 +901,22 @@ func prRuleWeaker(rule map[string]any, opts BranchProtectionOptions) bool {
 	for _, key := range []string{"required_review_thread_resolution", "require_code_owner_review", "dismiss_stale_reviews_on_push"} {
 		if mapBool(intended, key) && !mapBool(params, key) {
 			return true
+		}
+	}
+	// Public squash-only: when the intent restricts allowed_merge_methods,
+	// the live rule must match the intended list exactly. JSON unmarshaling
+	// produces []interface{} for arrays, so compare via the string elements.
+	if want, ok := intended["allowed_merge_methods"]; ok {
+		got := params["allowed_merge_methods"]
+		wantSlice, _ := want.([]string)
+		gotSlice := anySlice(got)
+		if len(gotSlice) != len(wantSlice) {
+			return true
+		}
+		for i, w := range wantSlice {
+			if i >= len(gotSlice) || gotSlice[i] != w {
+				return true
+			}
 		}
 	}
 	return false

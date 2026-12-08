@@ -150,6 +150,7 @@ func runWithClient(client *github.Client, owner, repo string, stdin io.Reader, s
 	opts.StrictChecksSet = globals.BranchUpToDateSet
 	opts.BotManaged = globals.BotManaged
 	opts.PolicyChecks = globals.PolicyChecks
+	opts.Public = github.IsPublicVisibility(visibility)
 	checks, shipped, rollout, err := ResolvePIIChecks(client, info, pack, rendered)
 	if err != nil {
 		return fmt.Errorf("check pii-gate rollout: %w", err)

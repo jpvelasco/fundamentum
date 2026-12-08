@@ -731,3 +731,84 @@ func TestCreateBranchRuleset_SkipCodeOwners(t *testing.T) {
 		t.Error("expected require_code_owner_review false when SkipCodeOwners is set")
 	}
 }
+
+// TestPublicRepoSquashOnlyEnforcement verifies that public repos enforce
+// squash-only merges and stricter review requirements while private repos
+// keep the current relaxed behavior.
+func TestPublicRepoSquashOnlyEnforcement(t *testing.T) {
+	t.Run("public repo enforces squash-only", func(t *testing.T) {
+		opts := BranchProtectionOptions{Public: true}
+		params := prRuleParams(opts)
+		methods, ok := params["allowed_merge_methods"].([]string)
+		if !ok {
+			t.Fatal("expected allowed_merge_methods to be []string")
+		}
+		if len(methods) != 1 || methods[0] != "squash" {
+			t.Errorf("public repo allowed_merge_methods = %v, want [squash]", methods)
+		}
+		// Public repos also enforce stale-review dismissal (team mode).
+		if !params["dismiss_stale_reviews_on_push"].(bool) {
+			t.Error("public repo must enforce dismiss_stale_reviews_on_push")
+		}
+	})
+
+	t.Run("private repo does not restrict merge methods", func(t *testing.T) {
+		opts := BranchProtectionOptions{Public: false}
+		params := prRuleParams(opts)
+		if _, present := params["allowed_merge_methods"]; present {
+			t.Error("private repo must not set allowed_merge_methods")
+		}
+	})
+
+	t.Run("public repo drift detection catches non-squash merges", func(t *testing.T) {
+		live := &Ruleset{
+			Name:        "protect-main",
+			Target:      "branch",
+			Enforcement: "active",
+			Conditions:  map[string]any{"ref_name": map[string]any{"include": []any{"~DEFAULT_BRANCH"}}},
+			Rules: []map[string]any{
+				{"type": "deletion"},
+				{"type": "non_fast_forward"},
+				{"type": "pull_request", "parameters": map[string]any{
+					"required_review_thread_resolution": true,
+					"allowed_merge_methods":             []any{"squash", "merge"},
+				}},
+				{"type": "required_status_checks", "parameters": map[string]any{
+					"strict_required_status_checks_policy": true,
+					"required_status_checks":               []any{map[string]any{"context": "Lint"}},
+				}},
+			},
+		}
+		drift := BranchRulesetDrift(live, []string{"Lint"}, BranchProtectionOptions{Public: true})
+		if !containsString(drift, "pull_request") {
+			t.Errorf("public repo with merge commits must drift on pull_request: %v", drift)
+		}
+	})
+
+	t.Run("public repo passes with squash-only", func(t *testing.T) {
+		live := &Ruleset{
+			Name:        "protect-main",
+			Target:      "branch",
+			Enforcement: "active",
+			Conditions:  map[string]any{"ref_name": map[string]any{"include": []any{"~DEFAULT_BRANCH"}}},
+			Rules: []map[string]any{
+				{"type": "deletion"},
+				{"type": "non_fast_forward"},
+				{"type": "pull_request", "parameters": map[string]any{
+					"required_review_thread_resolution": true,
+					"require_code_owner_review":         false,
+					"dismiss_stale_reviews_on_push":     true,
+					"allowed_merge_methods":             []any{"squash"},
+				}},
+				{"type": "required_status_checks", "parameters": map[string]any{
+					"strict_required_status_checks_policy": true,
+					"required_status_checks":               []any{map[string]any{"context": "Lint"}},
+				}},
+			},
+		}
+		drift := BranchRulesetDrift(live, []string{"Lint"}, BranchProtectionOptions{Public: true})
+		if containsString(drift, "pull_request") {
+			t.Errorf("public repo with squash-only must not drift on pull_request: %v", drift)
+		}
+	})
+}

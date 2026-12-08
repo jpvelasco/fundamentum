@@ -128,6 +128,7 @@ func runWithClient(client *github.Client, owner, repo string, stdout io.Writer) 
 		StrictChecksSet: globals.BranchUpToDateSet,
 		BotManaged:      globals.BotManaged,
 		PolicyChecks:    globals.PolicyChecks,
+		Public:          github.IsPublicVisibility(info.Visibility),
 	}
 	m, err := templates.DetectManifests(func(path string) (bool, error) {
 		return client.AnyFileExists(owner, repo, []string{path})
