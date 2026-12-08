@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-08
+
+**Feature release.** Repo profile config for policy preferences, stricter
+defaults for public repos, and CI hardening across coverage and fork handling.
+
+### Added
+
+- **Repo profile config (`.fundamentum.yaml`).** Repos can declare policy
+  preferences instead of being forced to the strictest defaults. New
+  `internal/config` package loads and validates the file with sensible
+  defaults (#337, closes #325).
+- **Coverage threshold gate.** A 65% Linux-only coverage floor (configurable
+  via the `COVERAGE_FLOOR` repo variable) runs after the Codecov uploads, so
+  a failed floor still leaves a usable base report. The Codecov project gate
+  (`codecov.yml`) remains the authoritative merge blocker (#334, closes #332).
+
+### Changed
+
+- **Stricter defaults for public repos.** Public repos now enforce squash-only
+  merges, review-thread resolution, stale-review dismissal, and full required
+  checks by default; private repos keep the relaxed behavior (#335, closes #327).
+- **Race detector excluded on Windows.** The race detector is Linux/macOS only;
+  Windows runners no longer attempt it, preventing test failures or silent skips
+  (#334, closes #330).
+- **dependabot/fetch-metadata 2.5.0 → 3.1.0** (#320).
+
+### Fixed
+
+- **Codecov OIDC uploads skipped on fork PRs.** OIDC tokens are not issued to
+  forked-repo Actions runs, so the tokenless PR upload is skipped when the PR
+  head repo differs from the base repo (#336, closes #329).
+- **gosec G703 false positives suppressed in the pii-gate CI helper.** The
+  helper receives trusted file paths from the workflow, not user input; `#nosec`
+  comments silence the path-traversal warnings that broke `apply` on repos like
+  juggernaut (#338).
+
 ## [0.8.2] - 2026-12-07
 
 **Patch release.** Syncs embedded templates with live workflows and aligns Dependabot grouping.
@@ -446,7 +482,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **README badge suite.** CI, release, Go version, npm version/downloads, Codecov, and Codacy coverage/grade badges (Go Report Card excluded — service retired).
 
-[Unreleased]: https://github.com/jpvelasco/fundamentum/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/jpvelasco/fundamentum/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.9.0
+[0.8.2]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.8.2
 [0.8.1]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.8.1
 [0.8.0]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.8.0
 [0.7.1]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.7.1
