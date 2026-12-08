@@ -15,6 +15,43 @@ import (
 
 const workflowDir = ".github/workflows/"
 
+// CIWorkflowPath is the starter CI workflow. Once it exists it belongs to the
+// repo: apply never rewrites it unless the operator names it with --only,
+// because a rewrite dropped merge-blocking jobs and narrowed scanner
+// suppressions on real repos (#348, #357). Audit still reports the drift.
+const CIWorkflowPath = workflowDir + "ci.yml"
+
+// namedInOnly reports whether --only names the exact file path.
+func namedInOnly(path string) bool {
+	return slices.ContainsFunc(globals.OnlySteps, func(token string) bool { return strings.EqualFold(token, path) })
+}
+
+// repoOwnedCIDetail explains why an existing ci.yml was left alone, naming
+// the checks the shipped template would have removed when they can be read.
+func repoOwnedCIDetail(c *github.Client, owner, repo, shipped string) string {
+	detail := "repo-owned CI differs from the template; left as is — name it with --only " + CIWorkflowPath + " to replace it"
+	live, ok, err := c.ReadFileContents(owner, repo, CIWorkflowPath)
+	if err != nil || !ok {
+		return detail
+	}
+	liveNames := github.WorkflowChecks(map[string]string{CIWorkflowPath: string(live)})
+	shippedNames := github.WorkflowChecks(map[string]string{CIWorkflowPath: shipped})
+	if !liveNames.Exact || !shippedNames.Exact {
+		return detail
+	}
+	var removed []string
+	for name := range liveNames.Names {
+		if !shippedNames.Names[name] {
+			removed = append(removed, name)
+		}
+	}
+	if len(removed) == 0 {
+		return detail
+	}
+	slices.Sort(removed)
+	return detail + " (replacing it would remove: " + strings.Join(removed, ", ") + ")"
+}
+
 // EffectiveWorkflows is the workflow set a repo will have once apply has
 // run: its live files overlaid with the rendered ones apply will write. A
 // rendered file is left out when the step selector excludes it, or when

@@ -898,6 +898,9 @@ func fileItemAction(c *github.Client, owner, repo, path, content string) (wizard
 		if globals.NoOverwrite {
 			return wizard.ActionSkip, "", nil
 		}
+		if path == CIWorkflowPath && !namedInOnly(path) {
+			return wizard.ActionSkip, repoOwnedCIDetail(c, owner, repo, content), nil
+		}
 		return wizard.ActionUpdate, "content differs (" + detail + ")", nil
 	default:
 		return wizard.ActionCreate, "", nil

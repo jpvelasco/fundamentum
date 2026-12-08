@@ -407,3 +407,84 @@ func TestBuildItems_PlanGatedWithoutGuardKeepsManualPath(t *testing.T) {
 	}
 	t.Fatal("expected the branch protection item")
 }
+
+// #348/#357: an existing ci.yml is repo-owned. apply must not rewrite it
+// (that dropped merge-blocking jobs and narrowed the gosec -exclude list on
+// real repos); it says what it left alone and how to opt in.
+func TestBuildItems_ExistingCIIsRepoOwned(t *testing.T) {
+	const live = "jobs:\n  lint:\n    name: Lint\n  npm-test:\n    name: npm-test\n  shellcheck:\n    name: shellcheck\n"
+	const shipped = "jobs:\n  lint:\n    name: Lint\n  gosec:\n    name: gosec\n"
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/contents/"+ciWorkflow) {
+			_ = json.NewEncoder(w).Encode(map[string]string{"content": base64.StdEncoding.EncodeToString([]byte(live))})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}
+	rendered := []templates.RenderedFile{{Path: ciWorkflow, Content: shipped}, {Path: ".github/workflows/codeql.yml", Content: "jobs: {}\n"}}
+	find := func(items []wizard.Item, path string) wizard.Item {
+		for _, it := range items {
+			if it.Name == path {
+				return it
+			}
+		}
+		t.Fatalf("no item for %s", path)
+		return wizard.Item{}
+	}
+	for _, tt := range []struct {
+		name       string
+		only       []string
+		wantAction wizard.Action
+		wantDetail string
+	}{
+		{"left alone by default", nil, wizard.ActionSkip, "npm-test, shellcheck"},
+		{"explicit --only replaces it", []string{ciWorkflow}, wizard.ActionUpdate, "content differs"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			globals.OnlySteps = tt.only
+			t.Cleanup(func() { globals.OnlySteps = nil })
+			srv, c := newTestServer(handler)
+			defer srv.Close()
+			items := buildItemsForTest(t, c, "public", rendered, github.RulesetPlan{}, github.RulesetPlan{}, false)
+			got := find(items, ciWorkflow)
+			if got.Action != tt.wantAction || !strings.Contains(got.Detail, tt.wantDetail) {
+				t.Fatalf("ci.yml item = %v %q, want %v containing %q", got.Action, got.Detail, tt.wantAction, tt.wantDetail)
+			}
+			if tt.only == nil {
+				if other := find(items, ".github/workflows/codeql.yml"); other.Action != wizard.ActionCreate {
+					t.Fatalf("other workflows keep normal handling, got %v", other.Action)
+				}
+			}
+		})
+	}
+}
+
+func TestRepoOwnedCIDetail(t *testing.T) {
+	const base = "repo-owned CI differs from the template; left as is"
+	for _, tt := range []struct {
+		name, live, shipped string
+		status              int
+		want, notWant       string
+	}{
+		{"names removed jobs", "jobs:\n  a:\n    name: A\n  b:\n    name: B\n", "jobs:\n  a:\n    name: A\n", 200, "would remove: B", ""},
+		{"nothing removed", "jobs:\n  a:\n    name: A\n", "jobs:\n  a:\n    name: A\n  c:\n    name: C\n", 200, base, "would remove"},
+		{"unreadable live file", "", "jobs:\n  a:\n    name: A\n", 500, base, "would remove"},
+		{"missing live file", "", "jobs:\n  a:\n    name: A\n", 404, base, "would remove"},
+		{"unresolvable live names", "jobs:\n  a:\n    uses: ./x.yml\n", "jobs:\n  a:\n    name: A\n", 200, base, "would remove"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, c := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+				if tt.status != 200 {
+					w.WriteHeader(tt.status)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]string{"content": base64.StdEncoding.EncodeToString([]byte(tt.live))})
+			})
+			defer srv.Close()
+			got := repoOwnedCIDetail(c, "o", "r", tt.shipped)
+			if !strings.Contains(got, tt.want) || (tt.notWant != "" && strings.Contains(got, tt.notWant)) {
+				t.Fatalf("detail %q, want %q (not %q)", got, tt.want, tt.notWant)
+			}
+		})
+	}
+}

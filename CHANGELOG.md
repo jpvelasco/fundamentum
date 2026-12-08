@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An existing `ci.yml` is never rewritten (#348, #357).** It is repo-owned once it exists:
+  apply leaves it, names the checks a replacement would remove, and only replaces it when
+  you pass `--only .github/workflows/ci.yml`. This stops dropped CI jobs and narrowed
+  gosec `-exclude` lists. Audit still reports drift.
 - **Required checks no workflow reports are no longer required (#349).** `apply` drops
   default required contexts that no workflow in the repo emits (they would block every
   merge forever) and prints a notice; `--require-checks` contexts are kept with a
