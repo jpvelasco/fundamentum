@@ -938,3 +938,34 @@ func TestRunWithClient_WorkflowReadError(t *testing.T) {
 		t.Fatalf("expected workflow read error, got %v", err)
 	}
 }
+
+// If the live gate files cannot be checked, apply cannot tell whether holding
+// them back is safe, so it aborts instead of guessing.
+func TestRunWithClient_HoldBackLiveCheckError(t *testing.T) {
+	flow := runFlowHandler()
+	srv, c := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/contents/.github/workflows/pii-gate.yml") {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		flow.ServeHTTP(w, r)
+	})
+	defer srv.Close()
+	err := runWithClient(c, "owner", "repo", newLineReader("solo\ny\n"), &strings.Builder{})
+	if err == nil || !strings.Contains(err.Error(), "check live pii-gate files") {
+		t.Fatalf("expected live gate check error, got %v", err)
+	}
+}
+
+// With no reviewed policy the gate files are held back and the plan says so.
+func TestRunWithClient_HoldsBackGateWithoutPolicy(t *testing.T) {
+	srv := newRunFlowServer()
+	defer srv.Close()
+	var out strings.Builder
+	if err := runWithClient(newTestClient(srv), "owner", "repo", newLineReader("solo\ny\n"), &out); err != nil {
+		t.Fatalf("runWithClient: %v", err)
+	}
+	if !strings.Contains(out.String(), "not shipping .github/workflows/pii-gate.yml") {
+		t.Fatalf("expected hold-back note, got:\n%s", out.String())
+	}
+}
