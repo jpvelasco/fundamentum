@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`audit` names the review profile it judged `protect-main` against (#351).** A passing row now
+  reads `solo profile, 0 required approvals` or `team profile, N required approvals with
+  code-owner review`, and a team profile demanding approvals says a single-maintainer repo cannot
+  merge under it and how to re-apply as solo.
+
 ### Fixed
 
 - **`apply` no longer ships a PII gate that would turn main red (#359).** The generated

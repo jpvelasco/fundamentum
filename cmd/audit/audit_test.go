@@ -447,6 +447,12 @@ func TestBranchCheck(t *testing.T) {
 	if got := branchCheck(github.RulesetPlan{Exists: true}, false, false, false, selector); got.Status != statusPass {
 		t.Errorf("at-intent ruleset = %+v, want PASS", got)
 	}
+	live := &github.Ruleset{Rules: []map[string]any{{"type": "pull_request", "parameters": map[string]any{
+		"require_code_owner_review": true, "required_approving_review_count": float64(1),
+	}}}}
+	if got := branchCheck(github.RulesetPlan{Exists: true, Live: live}, false, false, false, selector); got.Status != statusPass || !strings.Contains(got.Detail, "team profile") {
+		t.Errorf("PASS must name the profile it judged against, got %+v", got)
+	}
 	if got := branchCheck(github.RulesetPlan{Exists: true, Drift: []string{"enforcement"}}, false, false, false, selector); got.Status != statusFail || got.Detail == "" {
 		t.Errorf("weaker ruleset = %+v, want FAIL with detail", got)
 	}
