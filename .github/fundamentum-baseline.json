@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "owner": "jpvelasco",
+  "repo": "fundamentum",
+  "branch": "main",
+  "files": [
+    {
+      "path": ".github/workflows/pii-gate.yml",
+      "present": false
+    },
+    {
+      "path": ".github/scripts/pii-gate.go",
+      "present": false
+    }
+  ],
+  "settings": {
+    "delete_branch_on_merge": true,
+    "allow_squash_merge": true,
+    "allow_merge_commit": false,
+    "allow_rebase_merge": false
+  },
+  "security": {
+    "dependabot_alerts": true,
+    "automated_security_fixes": true,
+    "secret_scanning": true,
+    "push_protection": true,
+    "codeql_default_setup": false
+  },
+  "rulesets": {
+    "protect_main": {
+      "existed": true,
+      "body": {
+        "bypass_actors": [],
+        "conditions": {
+          "ref_name": {
+            "exclude": [],
+            "include": [
+              "~DEFAULT_BRANCH"
+            ]
+          }
+        },
+        "enforcement": "active",
+        "id": 19762931,
+        "name": "protect-main",
+        "rules": [
+          {
+            "type": "deletion"
+          },
+          {
+            "type": "non_fast_forward"
+          },
+          {
+            "parameters": {
+              "allowed_merge_methods": [
+                "squash"
+              ],
+              "dismiss_stale_reviews_on_push": true,
+              "require_code_owner_review": false,
+              "require_extra_approval_for_unattributed_changes": true,
+              "require_last_push_approval": false,
+              "required_approving_review_count": 0,
+              "required_review_thread_resolution": true,
+              "required_reviewers": []
+            },
+            "type": "pull_request"
+          },
+          {
+            "parameters": {
+              "do_not_enforce_on_create": false,
+              "required_status_checks": [
+                {
+                  "context": "Lint",
+                  "integration_id": 15368
+                },
+                {
+                  "context": "security"
+                },
+                {
+                  "context": "Vulnerability scan",
+                  "integration_id": 15368
+                },
+                {
+                  "context": "Build (ubuntu-latest)",
+                  "integration_id": 15368
+                },
+                {
+                  "context": "Build (windows-latest)",
+                  "integration_id": 15368
+                },
+                {
+                  "context": "Test (ubuntu-latest)",
+                  "integration_id": 15368
+                },
+                {
+                  "context": "Test (windows-latest)",
+                  "integration_id": 15368
+                },
+                {
+                  "context": "gosec",
+                  "integration_id": 15368
+                },
+                {
+                  "context": "Trivy",
+                  "integration_id": 15368
+                },
+                {
+                  "context": "Analyze (actions)"
+                },
+                {
+                  "context": "Analyze (go)"
+                },
+                {
+                  "context": "Lint (Windows)"
+                }
+              ],
+              "strict_required_status_checks_policy": true
+            },
+            "type": "required_status_checks"
+          }
+        ],
+        "target": "branch"
+      }
+    },
+    "protect_version_tags": {
+      "existed": true,
+      "body": {
+        "bypass_actors": [
+          {
+            "actor_id": 5,
+            "actor_type": "RepositoryRole",
+            "bypass_mode": "always"
+          }
+        ],
+        "conditions": {
+          "ref_name": {
+            "exclude": [],
+            "include": [
+              "refs/tags/v*"
+            ]
+          }
+        },
+        "enforcement": "active",
+        "id": 19762932,
+        "name": "protect-version-tags",
+        "rules": [
+          {
+            "type": "deletion"
+          },
+          {
+            "type": "non_fast_forward"
+          },
+          {
+            "type": "creation"
+          }
+        ],
+        "target": "tag"
+      }
+    }
+  }
+}
