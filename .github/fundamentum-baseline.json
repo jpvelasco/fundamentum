@@ -3,16 +3,7 @@
   "owner": "jpvelasco",
   "repo": "fundamentum",
   "branch": "main",
-  "files": [
-    {
-      "path": ".github/workflows/pii-gate.yml",
-      "present": false
-    },
-    {
-      "path": ".github/scripts/pii-gate.go",
-      "present": false
-    }
-  ],
+  "files": null,
   "settings": {
     "delete_branch_on_merge": true,
     "allow_squash_merge": true,
