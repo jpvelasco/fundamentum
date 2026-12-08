@@ -1,9 +1,8 @@
 package github
 
-import (
+import ( // nosemgrep: go.lang.security.audit.crypto.blocklist-sha1
 	"archive/tar"
 	"compress/gzip"
-	// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-sha1, go.lang.security.audit.crypto.blocklist-sha1
 	"crypto/sha1" // #nosec G505 -- git object ids are SHA-1 by definition; used for identity, not security
 	"encoding/hex"
 	"errors"
