@@ -233,7 +233,7 @@ func TestExemptSyntheticPatterns(t *testing.T) {
 		fixture():                    false,
 		"111111111" + "112":          false,
 		"ami-0" + "1b2c3d4e5f6a7b8c": false,
-		"i-0aaaaaaaaaaaaaaaa":        false,
+		"i-0" + "aaaaaaaaaaaaaaaa":   false,
 	} {
 		matches := ScanBytes([]byte(value), nil)
 		if got := len(matches) == 0; got != want {
