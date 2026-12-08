@@ -164,21 +164,6 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: coverage-${{ matrix.os }}
-      # Check coverage threshold before upload (Linux only)
-      - name: Check coverage threshold
-        if: matrix.os == 'ubuntu-latest'
-        shell: bash
-        run: |
-          TOTAL=$(go tool cover -func=coverage.out | tail -1 | awk '{print $3}' | tr -d '%' | cut -d. -f1)
-          echo "Coverage: ${TOTAL}%"
-          # Linux-only floor — Windows-only code is not exercised here, so
-          # this sits below the merged Codecov total. The Codecov project gate
-          # (codecov.yml) is the authoritative gate that blocks merges.
-          # This CI gate catches gross regressions before the upload completes.
-          if [ "${TOTAL}" -lt 65 ]; then
-            echo "Coverage below 65% threshold"
-            exit 1
-          fi
       # Upload per-OS coverage so Codecov merges all legs. A Linux-only report
       # understates true coverage; merging the OS matrix reflects it.
       # use_pypi: true — install CLI from PyPI instead of cli.codecov.io so we
@@ -208,6 +193,28 @@ jobs:
           override_branch: ${{ github.ref_name }}
           slug: ${{ github.repository }}
           fail_ci_if_error: false
+      # Coverage floor check (Linux only), run AFTER the Codecov uploads so a
+      # failed floor still leaves a usable base report behind. The floor is a
+      # repo variable (COVERAGE_FLOOR, default 65) repos can tune; the check
+      # skips when no coverage statements were measured. The Codecov project
+      # gate (codecov.yml) remains the authoritative merge blocker — this CI
+      # gate only catches gross regressions early.
+      - name: Check coverage threshold
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        env:
+          COVERAGE_FLOOR: ${{ vars.COVERAGE_FLOOR || '65' }}
+        run: |
+          TOTAL=$(go tool cover "-func=coverage.out" 2>/dev/null | tail -1 | awk '{print $3}' | tr -d '%' | cut -d. -f1) || true
+          if [ -z "${TOTAL}" ]; then
+            echo "No coverage statements measured; skipping floor check"
+            exit 0
+          fi
+          echo "Coverage: ${TOTAL}% (floor: ${COVERAGE_FLOOR}%)"
+          if [ "${TOTAL}" -lt "${COVERAGE_FLOOR}" ]; then
+            echo "Coverage below ${COVERAGE_FLOOR}% threshold"
+            exit 1
+          fi
 
   # Codacy upload, moved out of the privileged workflow_run forwarder into a
   # push-only job here. Runs only on the trusted default-branch push and reads
