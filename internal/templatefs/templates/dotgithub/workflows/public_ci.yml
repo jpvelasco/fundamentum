@@ -92,10 +92,15 @@ jobs:
       # endings, which Codecov's parser rejects (the upload lands in an ERROR
       # state and never merges), so strip CR in the same step. tr is identical
       # on GNU/BSD/Git-bash; the strip is a no-op on Linux/macOS.
+      # Race detector is Linux/macOS only: Windows lacks reliable cgo race support.
       - name: Run tests with coverage
         shell: bash
         run: |
-          go test ./... -v -race -coverprofile=coverage.out -covermode=atomic
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            go test ./... -v -coverprofile=coverage.out -covermode=atomic
+          else
+            go test ./... -v -race -coverprofile=coverage.out -covermode=atomic
+          fi
           tr -d '\r' < coverage.out > coverage.tmp && mv coverage.tmp coverage.out
       # JUnit XML for Codecov Test Analytics — Linux only (gotestsum).
       - name: Install gotestsum (Linux)
@@ -188,6 +193,32 @@ jobs:
           override_branch: ${{ github.ref_name }}
           slug: ${{ github.repository }}
           fail_ci_if_error: false
+      # Coverage floor check (Linux only), run AFTER the Codecov uploads so a
+      # failed floor still leaves a usable base report behind. The floor is a
+      # repo variable (COVERAGE_FLOOR, default 65) repos can tune. Skips when
+      # coverage.out is missing (no test files yet). The Codecov project gate
+      # (codecov.yml) remains the authoritative merge blocker — this CI gate
+      # only catches gross regressions early.
+      - name: Check coverage threshold
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        env:
+          COVERAGE_FLOOR: ${{ vars.COVERAGE_FLOOR || '65' }}
+        run: |
+          if ! [[ "${COVERAGE_FLOOR}" =~ ^[0-9]+$ ]]; then
+            echo "::error::COVERAGE_FLOOR must be an integer percentage, got '${COVERAGE_FLOOR}'"
+            exit 1
+          fi
+          TOTAL=$(go tool cover "-func=coverage.out" 2>/dev/null | tail -1 | awk '{print $3}' | tr -d '%' | cut -d. -f1) || true
+          if [ -z "${TOTAL}" ]; then
+            echo "No coverage statements measured; skipping floor check"
+            exit 0
+          fi
+          echo "Coverage: ${TOTAL}% (floor: ${COVERAGE_FLOOR}%)"
+          if [ "${TOTAL}" -lt "${COVERAGE_FLOOR}" ]; then
+            echo "::error::Coverage ${TOTAL}% is below the ${COVERAGE_FLOOR}% threshold"
+            exit 1
+          fi
 
   # Codacy upload, moved out of the privileged workflow_run forwarder into a
   # push-only job here. Runs only on the trusted default-branch push and reads
