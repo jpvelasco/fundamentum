@@ -164,6 +164,21 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: coverage-${{ matrix.os }}
+      # Check coverage threshold before upload (Linux only)
+      - name: Check coverage threshold
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          TOTAL=$(go tool cover -func=coverage.out | tail -1 | awk '{print $3}' | tr -d '%' | cut -d. -f1)
+          echo "Coverage: ${TOTAL}%"
+          # Linux-only floor — Windows-only code is not exercised here, so
+          # this sits below the merged Codecov total. The Codecov project gate
+          # (codecov.yml) is the authoritative gate that blocks merges.
+          # This CI gate catches gross regressions before the upload completes.
+          if [ "${TOTAL}" -lt 65 ]; then
+            echo "Coverage below 65% threshold"
+            exit 1
+          fi
       # Upload per-OS coverage so Codecov merges all legs. A Linux-only report
       # understates true coverage; merging the OS matrix reflects it.
       # use_pypi: true — install CLI from PyPI instead of cli.codecov.io so we
