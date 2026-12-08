@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -142,21 +143,50 @@ func (c *Client) ScanWorkflows(owner, repo, defaultBranch string, defaultBranchO
 	return findings, nil
 }
 
-// eachWorkflow calls visit with the path and body of every existing workflow
-// file. A file removed between listing and reading is skipped, not an error.
-func (c *Client) eachWorkflow(owner, repo string, visit func(path, content string)) error {
+// WorkflowFiles returns every .github/workflows file (path → body). A file
+// removed between listing and reading is skipped, not an error. The result is
+// cached per repo for the life of the client so audit's several workflow
+// probes share one listing and one read per file.
+func (c *Client) WorkflowFiles(owner, repo string) (map[string]string, error) {
+	key := owner + "/" + repo
+	if files, ok := c.workflows[key]; ok {
+		return files, nil
+	}
 	paths, err := c.listWorkflowPaths(owner, repo)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	files := make(map[string]string, len(paths))
 	for _, path := range paths {
 		content, ok, err := c.ReadFileContents(owner, repo, path)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if ok {
-			visit(path, string(content))
+			files[path] = string(content)
 		}
+	}
+	if c.workflows == nil {
+		c.workflows = map[string]map[string]string{}
+	}
+	c.workflows[key] = files
+	return files, nil
+}
+
+// eachWorkflow calls visit with the path and body of every existing workflow
+// file, in path order.
+func (c *Client) eachWorkflow(owner, repo string, visit func(path, content string)) error {
+	files, err := c.WorkflowFiles(owner, repo)
+	if err != nil {
+		return err
+	}
+	paths := make([]string, 0, len(files))
+	for p := range files {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	for _, p := range paths {
+		visit(p, files[p])
 	}
 	return nil
 }

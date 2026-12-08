@@ -1,7 +1,9 @@
 package audit
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -61,7 +63,11 @@ func botManagedAuditHandler(t *testing.T, mergeCommit bool) http.HandlerFunc {
 				"conditions": map[string]any{"ref_name": map[string]any{"include": []string{"refs/tags/v*"}}},
 				"rules":      []map[string]string{{"type": "creation"}, {"type": "deletion"}, {"type": "non_fast_forward"}},
 			})
-		case strings.Contains(r.URL.Path, "/actions/") || strings.Contains(r.URL.Path, "/environments") || r.URL.Path == "/repos/owner/repo/contents/.github/workflows":
+		case r.URL.Path == workflowsDirPath:
+			_ = json.NewEncoder(w).Encode([]map[string]string{{"type": "file", "path": cleanChecksWorkflowPath}})
+		case strings.HasSuffix(r.URL.Path, "/contents/"+cleanChecksWorkflowPath):
+			_ = json.NewEncoder(w).Encode(map[string]string{"content": base64.StdEncoding.EncodeToString([]byte(cleanChecksWorkflow()))})
+		case strings.Contains(r.URL.Path, "/actions/") || strings.Contains(r.URL.Path, "/environments"):
 			probes(w, r)
 		default:
 			writePassingAudit(t, w, r, true, true)
@@ -203,4 +209,18 @@ func TestEnvironmentChecksUnsafe(t *testing.T) {
 			}
 		})
 	}
+}
+
+const cleanChecksWorkflowPath = ".github/workflows/checks.yml"
+
+// cleanChecksWorkflow reports every default required context (plus pii-gate)
+// with no write scopes, so a hardened-repo audit is not tripped by the shipped
+// templates' upload jobs.
+func cleanChecksWorkflow() string {
+	var b strings.Builder
+	b.WriteString("jobs:\n")
+	for i, name := range append(github.ResolveRequiredChecksForPack(nil, "go"), "pii-gate") {
+		fmt.Fprintf(&b, "  j%d:\n    name: %q\n", i, name)
+	}
+	return b.String()
 }

@@ -152,6 +152,11 @@ func runWithClient(client *github.Client, owner, repo string, stdout io.Writer) 
 	if err != nil {
 		return fmt.Errorf("check pii-gate rollout: %w", err)
 	}
+	liveWorkflows, err := client.WorkflowFiles(owner, repo)
+	if err != nil {
+		return fmt.Errorf("read workflows to verify required checks: %w", err)
+	}
+	checksWanted, shipped = apply.ReportableChecks(liveWorkflows, checksWanted, shipped, io.Discard)
 	opts.ShippedChecks = shipped
 	// On a free-tier private repo GitHub 403s both the rulesets and classic
 	// branch-protection probes with an "Upgrade to GitHub Pro" body, so plan
@@ -214,6 +219,7 @@ func runWithClient(client *github.Client, owner, repo string, stdout io.Writer) 
 
 	results := []check{
 		branchCheck(branchPlan, classicExists, protectionUnavailable, guardExists, selector),
+		reportableChecksCheck(branchPlan, liveWorkflows, selector),
 		tagCheck(tagPlan, protectionUnavailable, selector),
 		boolCheck("auto-delete branches", info.DeleteBranchOnMerge, "delete_branch_on_merge is false", steps.Settings, selector),
 		securityCheck(missing, selector),
@@ -316,6 +322,32 @@ func branchCheck(plan github.RulesetPlan, classicExists, protectionUnavailable, 
 		return check{Name: name, Status: statusFail, Detail: "classic protection only"}
 	default:
 		return check{Name: name, Status: statusFail, Detail: "missing"}
+	}
+}
+
+// reportableChecksCheck WARNs when the live protect-main ruleset requires a
+// context no workflow reports: such a context blocks every merge forever.
+// Names that cannot be resolved statically (reusable workflows, dynamic
+// matrices) are SKIPped as unverifiable rather than guessed.
+func reportableChecksCheck(plan github.RulesetPlan, workflows map[string]string, selector steps.Selector) check {
+	const name = "required checks reportable"
+	if c, ok := stepSkipped(steps.ProtectMain, selector); ok {
+		c.Name = name
+		return c
+	}
+	required := github.RequiredContexts(plan.Live)
+	if !plan.Exists || len(required) == 0 {
+		return check{Name: name, Status: statusSkip, Detail: "no required checks to verify"}
+	}
+	emitted := github.WorkflowChecks(workflows)
+	missing := emitted.Missing(required)
+	switch {
+	case len(missing) == 0:
+		return check{Name: name, Status: statusPass}
+	case !emitted.Exact:
+		return check{Name: name, Status: statusSkip, Detail: "could not verify " + strings.Join(missing, ", ") + " (reusable workflows or dynamic matrices)"}
+	default:
+		return check{Name: name, Status: statusWarn, Detail: "required but no workflow reports " + strings.Join(missing, ", ") + " — every merge blocks until a job emits it or the ruleset drops it"}
 	}
 }
 

@@ -583,11 +583,25 @@ func writePassingAuditVisibility(t *testing.T, w http.ResponseWriter, r *http.Re
 		_, _ = w.Write([]byte(`{"state":"configured"}`))
 	case strings.Contains(r.URL.Path, "/branches/main/protection"):
 		w.WriteHeader(http.StatusNotFound)
+	case r.URL.Path == workflowsDirPath:
+		writeShippedWorkflowListing(w)
 	case strings.Contains(r.URL.Path, "/contents/"):
 		writeMatchingContent(t, w, r, visibility)
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
+}
+
+const workflowsDirPath = "/repos/owner/repo/contents/.github/workflows"
+
+// writeShippedWorkflowListing lists the workflows whose jobs report the
+// default required contexts (ci.yml) and the pii-gate context (pii-gate.yml);
+// their bodies are served as the matching shipped templates.
+func writeShippedWorkflowListing(w http.ResponseWriter) {
+	_ = json.NewEncoder(w).Encode([]map[string]string{
+		{"type": "file", "path": ".github/workflows/ci.yml"},
+		{"type": "file", "path": ".github/workflows/pii-gate.yml"},
+	})
 }
 
 // writeMatchingContent serves the rendered template content for a file path
@@ -781,5 +795,41 @@ func TestBotManagedChecks_Gaps(t *testing.T) {
 		if result.Status == statusFail {
 			t.Errorf("bot-managed audit is report-only; %q must not FAIL", name)
 		}
+	}
+}
+
+func TestReportableChecksCheck(t *testing.T) {
+	live := func(contexts ...string) github.RulesetPlan {
+		items := make([]any, len(contexts))
+		for i, c := range contexts {
+			items[i] = map[string]any{"context": c}
+		}
+		return github.RulesetPlan{Exists: true, Live: &github.Ruleset{Rules: []map[string]any{
+			{"type": "required_status_checks", "parameters": map[string]any{"required_status_checks": items}},
+		}}}
+	}
+	exact := map[string]string{"ci.yml": "jobs:\n  t:\n    name: Test\n"}
+	dynamic := map[string]string{"ci.yml": "jobs:\n  t:\n    uses: ./.github/workflows/r.yml\n"}
+	for _, tt := range []struct {
+		name      string
+		plan      github.RulesetPlan
+		workflows map[string]string
+		only      []string
+		want      status
+		detail    string
+	}{
+		{"all reported", live("Test"), exact, nil, statusPass, ""},
+		{"never reported", live("Test", "Lint"), exact, nil, statusWarn, "no workflow reports Lint"},
+		{"unverifiable", live("Lint"), dynamic, nil, statusSkip, "could not verify Lint"},
+		{"no ruleset", github.RulesetPlan{}, exact, nil, statusSkip, "no required checks"},
+		{"no required rule", github.RulesetPlan{Exists: true, Live: &github.Ruleset{}}, exact, nil, statusSkip, "no required checks"},
+		{"opted out", live("Lint"), exact, []string{"labels"}, statusSkip, "opted out"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := reportableChecksCheck(tt.plan, tt.workflows, steps.New(nil, tt.only))
+			if got.Status != tt.want || !strings.Contains(got.Detail, tt.detail) {
+				t.Fatalf("got %+v, want status %s detail ~%q", got, tt.want, tt.detail)
+			}
+		})
 	}
 }

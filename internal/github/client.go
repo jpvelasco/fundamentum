@@ -35,6 +35,11 @@ type Client struct {
 	// retryDelay computes the pause before retrying; overridden in tests to
 	// zero so retry-loop tests run without sleeping.
 	retryDelay func(attempt int, retryAfter time.Duration) time.Duration
+	// workflows caches each repo's workflow bodies for the life of the
+	// client (one listing plus one read per file). It is a read-side cache:
+	// it is never refreshed after a write, so callers use it only before
+	// mutating a repo.
+	workflows map[string]map[string]string
 }
 
 // NewClient creates a Client, falling back to GITHUB_TOKEN env var if token is empty.

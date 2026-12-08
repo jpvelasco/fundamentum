@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Required checks no workflow reports are no longer required (#349).** `apply` drops
+  default required contexts that no workflow in the repo emits (they would block every
+  merge forever) and prints a notice; `--require-checks` contexts are kept with a
+  warning. `audit` gains a `required checks reportable` row that WARNs on live-ruleset
+  contexts nothing reports. Names are resolved from job names and plain matrices;
+  reusable workflows and dynamic matrices are left as configured.
+
 ## [0.9.1] - 2026-12-08
 
 **Patch release.** Unblocks solo maintainers and stops the PII gate flagging obvious test fixtures.

@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -496,4 +497,27 @@ func TestIsBotOrAppToken(t *testing.T) {
 			t.Fatalf("human user = (%v, %v), want (false, nil)", isBot, err)
 		}
 	}, nil)
+}
+
+func TestWorkflowFilesCachedPerRepo(t *testing.T) {
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		if strings.HasSuffix(r.URL.Path, "/contents/.github/workflows") {
+			_, _ = w.Write([]byte(`[{"type":"file","path":".github/workflows/ci.yml"}]`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"content":"eDogMQo="}`))
+	}))
+	defer srv.Close()
+	c := NewClient("t", false).WithBaseURL(srv.URL)
+	for range 3 {
+		files, err := c.WorkflowFiles("o", "r")
+		if err != nil || files[".github/workflows/ci.yml"] != "x: 1\n" {
+			t.Fatalf("files=%v err=%v", files, err)
+		}
+	}
+	if hits != 2 {
+		t.Fatalf("expected one listing and one read, got %d requests", hits)
+	}
 }
