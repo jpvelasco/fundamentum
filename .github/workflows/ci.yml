@@ -111,10 +111,11 @@ jobs:
       - name: Generate JUnit XML (Linux)
         if: runner.os == 'Linux'
         run: gotestsum --junitfile junit.xml --format pkgname -- ./...
-      # Public PR reports use no upload secret or OIDC permission, including
-      # fork PRs. Codecov needs this head report as well as the main report.
+      # Public PR reports use no upload secret or OIDC permission. Skip fork
+      # PRs: OIDC tokens are not issued to forked-repo runs, so the upload
+      # would fail. Codecov needs this head report as well as the main report.
       - name: Upload public PR coverage to Codecov
-        if: github.event_name == 'pull_request' && github.event.repository.private == false
+        if: github.event_name == 'pull_request' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
         with:
           use_oidc: false
