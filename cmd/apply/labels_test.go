@@ -270,6 +270,8 @@ func TestLabelSnapshotPersistenceAcrossCommitAndPRPaths(t *testing.T) {
 					}
 					persisted = true
 					w.WriteHeader(http.StatusOK)
+				case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pulls"):
+					_, _ = w.Write([]byte(`[]`))
 				case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/pulls"):
 					if scenario == "pr-failure" {
 						persisted = false

@@ -17,6 +17,8 @@ import (
 func prMockHandler() http.HandlerFunc {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pulls"):
+			_, _ = w.Write([]byte(`[]`))
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/branches/main"):
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`{"commit":{"sha":"abc123"}}`))
@@ -373,7 +375,7 @@ func TestBranchProtectionItem_NilOpts(t *testing.T) {
 }
 
 func TestDeferRequiredChecks_NilOpts(t *testing.T) {
-	deferRequiredChecks(nil)
+	deferRequiredChecks(nil, nil)
 }
 
 func TestApplyItems_ViaPR_DefersRequiredChecks(t *testing.T) {

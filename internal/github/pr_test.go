@@ -420,23 +420,30 @@ func TestIsForbidden403_HTTPError(t *testing.T) {
 	}
 }
 
-// Given two consecutive PR-mode runs, each must get its own branch name so a
-// second apply in the same second cannot collide with the first.
-func TestApplyViaPR_UniqueBranchNames(t *testing.T) {
-	var refs []string
+// Given two consecutive PR-mode runs, the second must reuse the stable
+// branch and update the open PR instead of opening another one.
+func TestApplyViaPR_ReusesOpenPR(t *testing.T) {
+	var refsCreated, prsCreated, prsPatched int
+	openPR := false
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pulls"):
+			if got := r.URL.Query().Get("head"); got != "owner:harden-main" {
+				t.Errorf("head filter = %q, want owner:harden-main", got)
+			}
+			if openPR {
+				_, _ = w.Write([]byte(`[{"number":42,"base":{"ref":"main"}}]`))
+				return
+			}
+			_, _ = w.Write([]byte(`[]`))
+		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/git/refs/heads/harden-main"):
+			w.WriteHeader(http.StatusNotFound)
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/branches/"):
-			w.WriteHeader(http.StatusOK)
 			_ = json.NewEncoder(w).Encode(map[string]any{"commit": map[string]any{"sha": "aaaa1111"}})
 		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/git/refs") && !strings.Contains(r.URL.Path, "/heads/"):
-			var body struct {
-				Ref string `json:"ref"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			refs = append(refs, body.Ref)
+			refsCreated++
 			w.WriteHeader(http.StatusCreated)
-		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/git/ref/heads/harden-"):
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/git/ref/heads/harden-main"):
 			_, _ = w.Write([]byte(`{"object":{"sha":"basesha"}}`))
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/git/commits/"):
 			_, _ = w.Write([]byte(`{"tree":{"sha":"basesha-tree"}}`))
@@ -449,32 +456,64 @@ func TestApplyViaPR_UniqueBranchNames(t *testing.T) {
 		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/git/commits"):
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"sha":"newcommit"}`))
-		case r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/git/refs/heads/harden-"):
-			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/git/refs/heads/harden-main"):
 			_, _ = w.Write([]byte(`{}`))
-		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/pulls"):
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/pulls"):
+			prsCreated++
+			openPR = true
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"number":42}`))
+		case r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/pulls/42"):
+			prsPatched++
+			_, _ = w.Write([]byte(`{}`))
 		default:
+			t.Errorf("unexpected call: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
 		}
 	})
 	testWithServer(t, handler, nil, func(c *Client) {
 		changes := []FileChange{{Path: "README.md", Content: []byte("hi")}}
-		if _, err := c.ApplyViaPR("owner", "repo", "main", changes, io.Discard); err != nil {
-			t.Fatalf("first ApplyViaPR: %v", err)
+		meta := PRMeta{Title: "t", Body: "b"}
+		num, updated, err := c.ApplyViaPR("owner", "repo", "main", changes, meta, io.Discard)
+		if err != nil || num != 42 || updated {
+			t.Fatalf("first run = (%d, %v, %v), want (42, false, nil)", num, updated, err)
 		}
-		if _, err := c.ApplyViaPR("owner", "repo", "main", changes, io.Discard); err != nil {
-			t.Fatalf("second ApplyViaPR: %v", err)
+		num, updated, err = c.ApplyViaPR("owner", "repo", "main", changes, meta, io.Discard)
+		if err != nil || num != 42 || !updated {
+			t.Fatalf("second run = (%d, %v, %v), want (42, true, nil)", num, updated, err)
 		}
 	}, func(t *testing.T) {
-		if len(refs) != 2 {
-			t.Fatalf("expected 2 branch refs created, got %d", len(refs))
-		}
-		if refs[0] == refs[1] {
-			t.Errorf("expected distinct branch refs, got %q twice", refs[0])
+		if refsCreated != 1 || prsCreated != 1 || prsPatched != 1 {
+			t.Errorf("refs created=%d PRs created=%d PRs patched=%d, want 1/1/1", refsCreated, prsCreated, prsPatched)
 		}
 	})
+}
+
+func TestApplyViaPR_RefusesForeignBasePR(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("must not mutate when the open PR targets another base: %s %s", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`[{"number":5,"base":{"ref":"develop"}}]`))
+	})
+	testWithServer(t, handler, nil, func(c *Client) {
+		_, _, err := c.ApplyViaPR("owner", "repo", "main", []FileChange{{Path: "a", Content: []byte("x")}}, PRMeta{}, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "PR #5") {
+			t.Errorf("err = %v, want refusal naming PR #5", err)
+		}
+	}, nil)
+}
+
+func TestApplyViaPR_ListPRsFailure(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	})
+	testWithServer(t, handler, nil, func(c *Client) {
+		_, _, err := c.ApplyViaPR("owner", "repo", "main", []FileChange{{Path: "a", Content: []byte("x")}}, PRMeta{}, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "list PRs") {
+			t.Errorf("err = %v, want list PRs failure", err)
+		}
+	}, nil)
 }
 
 // Given a real 409 from the API, the whole client path must produce an error
@@ -567,6 +606,8 @@ func TestApplyViaPR(t *testing.T) {
 				return
 			}
 			switch {
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pulls"):
+				_, _ = w.Write([]byte(`[]`))
 			case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/branches/main"):
 				_, _ = w.Write([]byte(`{"commit":{"sha":"basesha"}}`))
 			case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/git/refs") && !strings.Contains(r.URL.Path, "/heads/"):
@@ -722,7 +763,7 @@ func TestApplyViaPR(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			testWithServer(t, tt.handler, nil, func(c *Client) {
-				prNum, err := c.ApplyViaPR("owner", "repo", "main", tt.changes, io.Discard)
+				prNum, _, err := c.ApplyViaPR("owner", "repo", "main", tt.changes, PRMeta{Title: "t"}, io.Discard)
 				if tt.wantErr {
 					if err == nil {
 						t.Fatal("expected error, got nil")
