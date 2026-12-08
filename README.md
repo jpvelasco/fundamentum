@@ -196,7 +196,7 @@ See GitHub's [installation APIs](https://docs.github.com/en/rest/apps/apps#get-a
 | `--no-overwrite`    | Skip any file that already exists                |
 | `--pr`              | Batch file changes into a PR (default is one direct commit); settings/security/labels/protection still apply live |
 | `--skip`            | Leave steps alone: `settings`, `protect-main`, `protect-version-tags`, `security`, `labels`, `files`, `actions` (bot-managed), `app-audit` (audit only), or an exact file path |
-| `--only`            | When set, apply just the listed steps/paths (same keys as `--skip`) |
+| `--only`            | When set, apply just the listed steps/paths (same keys as `--skip`). An existing `.github/workflows/ci.yml` is repo-owned and only replaced when named here |
 | `--advanced-security` | Enable GitHub Advanced Security (secret scanning, push protection) on private/internal repos (paid) |
 | `--strict`          | Fail the run when any core harden step fails, including optional tag/security items |
 | `--require-checks`  | Required status-check contexts for `protect-main` (merged with existing checks; default: pack jobs plus eligible `pii-gate`) |
