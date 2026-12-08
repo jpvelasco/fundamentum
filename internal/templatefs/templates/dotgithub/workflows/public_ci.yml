@@ -92,10 +92,15 @@ jobs:
       # endings, which Codecov's parser rejects (the upload lands in an ERROR
       # state and never merges), so strip CR in the same step. tr is identical
       # on GNU/BSD/Git-bash; the strip is a no-op on Linux/macOS.
+      # Race detector is Linux/macOS only: Windows lacks reliable cgo race support.
       - name: Run tests with coverage
         shell: bash
         run: |
-          go test ./... -v -race -coverprofile=coverage.out -covermode=atomic
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            go test ./... -v -coverprofile=coverage.out -covermode=atomic
+          else
+            go test ./... -v -race -coverprofile=coverage.out -covermode=atomic
+          fi
           tr -d '\r' < coverage.out > coverage.tmp && mv coverage.tmp coverage.out
       # JUnit XML for Codecov Test Analytics — Linux only (gotestsum).
       - name: Install gotestsum (Linux)
