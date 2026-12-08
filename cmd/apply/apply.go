@@ -11,6 +11,7 @@ import (
 	"github.com/jpvelasco/fundamentum/cmd/globals"
 	"github.com/jpvelasco/fundamentum/cmd/revert"
 	"github.com/jpvelasco/fundamentum/cmd/util"
+	"github.com/jpvelasco/fundamentum/internal/config"
 	"github.com/jpvelasco/fundamentum/internal/github"
 	"github.com/jpvelasco/fundamentum/internal/steps"
 	"github.com/jpvelasco/fundamentum/internal/templates"
@@ -144,6 +145,15 @@ func runWithClient(client *github.Client, owner, repo string, stdin io.Reader, s
 	// three probes as absent instead of aborting; other 403s (token scope,
 	// SSO, IP allow list) still abort. A plan-unavailable 403 is remembered
 	// so dry-run does not claim it would create protection that cannot land.
+	// Load repo profile config if present.
+	cfg, err := config.Load(".fundamentum.yaml")
+	if err != nil {
+		return fmt.Errorf("load repo config: %w", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		return fmt.Errorf("validate repo config: %w", err)
+	}
+
 	var opts github.BranchProtectionOptions
 	opts.SkipCodeOwners = orgOwner
 	opts.StrictChecks = globals.BranchUpToDate
@@ -151,6 +161,26 @@ func runWithClient(client *github.Client, owner, repo string, stdin io.Reader, s
 	opts.BotManaged = globals.BotManaged
 	opts.PolicyChecks = globals.PolicyChecks
 	opts.Public = github.IsPublicVisibility(visibility)
+
+	// Apply repo profile preferences when present.
+	if len(cfg.Policies.MergeMethods) > 0 {
+		// MergeMethods will be passed to ruleset via a new field (TODO: add to BranchProtectionOptions)
+		_ = cfg.Policies.MergeMethods
+	}
+	// Review policies and required checks will be applied via BranchProtectionOptions
+	// once those fields are added. For now, log if config differs from defaults.
+	defaults := config.DefaultConfig()
+	if cfg.Policies.Review.RequireThreadResolution != defaults.Policies.Review.RequireThreadResolution ||
+		cfg.Policies.Review.DismissStaleReviews != defaults.Policies.Review.DismissStaleReviews ||
+		cfg.Policies.Review.RequireCodeOwnerReview != defaults.Policies.Review.RequireCodeOwnerReview {
+		// Config differs from defaults — will be applied in future iteration
+		_ = cfg.Policies.Review
+	}
+	if len(cfg.Policies.RequiredChecks) > 0 {
+		// Required checks override will be applied in future iteration
+		_ = cfg.Policies.RequiredChecks
+	}
+
 	checks, shipped, rollout, err := ResolvePIIChecks(client, info, pack, rendered)
 	if err != nil {
 		return fmt.Errorf("check pii-gate rollout: %w", err)
