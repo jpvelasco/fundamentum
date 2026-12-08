@@ -185,6 +185,11 @@ func runWithClient(client *github.Client, owner, repo string, stdin io.Reader, s
 	if err != nil {
 		return fmt.Errorf("check pii-gate rollout: %w", err)
 	}
+	live, err := client.WorkflowFiles(owner, repo)
+	if err != nil {
+		return fmt.Errorf("read workflows to verify required checks: %w", err)
+	}
+	checks, shipped = ReportableChecks(EffectiveWorkflows(live, rendered), checks, shipped, stdout)
 	opts.ResolvedChecks = checks
 	opts.ShippedChecks = shipped
 	protectionUnavailable := false

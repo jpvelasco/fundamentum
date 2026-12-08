@@ -1080,6 +1080,24 @@ func hasRuleType(got *Ruleset, typ string) bool {
 	return ruleByType(got, typ) != nil
 }
 
+// RequiredContexts lists the status-check contexts a ruleset requires.
+func RequiredContexts(got *Ruleset) []string {
+	rule := ruleByType(got, "required_status_checks")
+	if rule == nil {
+		return nil
+	}
+	params, _ := rule["parameters"].(map[string]any)
+	var out []string
+	for _, item := range anySlice(params["required_status_checks"]) {
+		if m, ok := item.(map[string]any); ok {
+			if ctx, ok := m["context"].(string); ok {
+				out = append(out, ctx)
+			}
+		}
+	}
+	return out
+}
+
 func ruleByType(got *Ruleset, typ string) map[string]any {
 	if got == nil {
 		return nil

@@ -1,6 +1,7 @@
 package apply
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -465,7 +466,7 @@ func TestRunWithClient_VisibilityError(t *testing.T) {
 
 func TestRunWithClient_RulesetError(t *testing.T) {
 	srv, c := newTestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/contents/.github/pii-allowlist.txt") {
+		if strings.HasSuffix(r.URL.Path, "/contents/.github/pii-allowlist.txt") || strings.HasSuffix(r.URL.Path, "/contents/.github/workflows") {
 			http.NotFound(w, r)
 			return
 		}
@@ -491,7 +492,7 @@ func TestRunWithClient_RulesetError(t *testing.T) {
 func TestRunWithClient_TagRulesetError(t *testing.T) {
 	rulesetCalls := 0
 	srv, c := newTestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/contents/.github/pii-allowlist.txt") {
+		if strings.HasSuffix(r.URL.Path, "/contents/.github/pii-allowlist.txt") || strings.HasSuffix(r.URL.Path, "/contents/.github/workflows") {
 			http.NotFound(w, r)
 			return
 		}
@@ -627,7 +628,7 @@ func TestRunWithClient_RulesetsGeneric403StillFails(t *testing.T) {
 func TestRunWithClient_ClassicProtectionError(t *testing.T) {
 	srv, c := newTestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case strings.HasSuffix(r.URL.Path, "/contents/.github/pii-allowlist.txt"):
+		case strings.HasSuffix(r.URL.Path, "/contents/.github/pii-allowlist.txt"), strings.HasSuffix(r.URL.Path, "/contents/.github/workflows"):
 			http.NotFound(w, r)
 		case strings.Contains(r.URL.Path, "/rulesets"):
 			_, _ = w.Write([]byte(`[]`))
@@ -877,5 +878,63 @@ func TestRunWithClient_FileStatusErrorFailsPlan(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "Contents read") {
 		t.Errorf("expected actionable hint in error, got: %v", err)
+	}
+}
+
+// TestRunWithClient_DropsUnreportableDefaultChecks is the redstone-rigger
+// regression (#349): a repo whose hand-written CI only reports Build and Test
+// must not be given the shipped defaults (Lint, Trivy, ...) as required
+// contexts — nothing would ever report them and every merge would block.
+func TestRunWithClient_DropsUnreportableDefaultChecks(t *testing.T) {
+	globals.OnlySteps = []string{"protect-main"}
+	t.Cleanup(func() { globals.OnlySteps = nil })
+	var posted string
+	flow := runFlowHandler()
+	srv, c := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/contents/.github/workflows"):
+			_, _ = w.Write([]byte(`[{"path":".github/workflows/ci.yml","type":"file"}]`))
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/contents/.github/workflows/ci.yml"):
+			_ = json.NewEncoder(w).Encode(map[string]string{"encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte("jobs:\n  build:\n    name: Build\n  test:\n    name: Test\n"))})
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/rulesets"):
+			body, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(body), `"protect-main"`) {
+				posted = string(body)
+			}
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":1}`))
+		default:
+			flow.ServeHTTP(w, r)
+		}
+	})
+	defer srv.Close()
+
+	var out strings.Builder
+	if err := runWithClient(c, "owner", "repo", newLineReader("solo\ny\n"), &out); err != nil {
+		t.Fatalf("runWithClient: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "not requiring") {
+		t.Errorf("expected a notice naming the dropped checks, got:\n%s", out.String())
+	}
+	if posted == "" || strings.Contains(posted, `"Lint"`) || strings.Contains(posted, `"Trivy"`) {
+		t.Errorf("ruleset must not require unreportable defaults, posted: %s", posted)
+	}
+}
+
+// A workflow listing that fails (not a 404) aborts the plan: required checks
+// cannot be verified, so nothing is guessed.
+func TestRunWithClient_WorkflowReadError(t *testing.T) {
+	flow := runFlowHandler()
+	srv, c := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/contents/.github/workflows") {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		flow.ServeHTTP(w, r)
+	})
+	defer srv.Close()
+	err := runWithClient(c, "owner", "repo", newLineReader("solo\ny\n"), &strings.Builder{})
+	if err == nil || !strings.Contains(err.Error(), "read workflows to verify required checks") {
+		t.Fatalf("expected workflow read error, got %v", err)
 	}
 }
