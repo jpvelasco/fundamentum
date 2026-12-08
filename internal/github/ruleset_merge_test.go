@@ -676,3 +676,20 @@ func TestReviewProfile(t *testing.T) {
 		t.Errorf("0-approval team must not warn: %q", got)
 	}
 }
+
+func TestSquashOnlyFollowsRuleset(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		opts BranchProtectionOptions
+		want bool
+	}{
+		{"private team", BranchProtectionOptions{}, false},
+		{"public", BranchProtectionOptions{Public: true}, true},
+		{"bot-managed", BranchProtectionOptions{BotManaged: true}, true},
+	} {
+		_, ruleSquash := prRuleParams(tc.opts)["allowed_merge_methods"]
+		if got := tc.opts.SquashOnly(); got != tc.want || ruleSquash != tc.want {
+			t.Errorf("%s: SquashOnly=%v ruleset squash=%v, want both %v", tc.name, got, ruleSquash, tc.want)
+		}
+	}
+}

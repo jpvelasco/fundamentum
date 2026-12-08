@@ -128,6 +128,13 @@ type PolicyCheck struct {
 	IntegrationID int64  `json:"integration_id"`
 }
 
+// SquashOnly reports whether the protect-main ruleset restricts merges to
+// squash. The repo-level merge toggles are derived from it so the UI and
+// `gh pr merge` never offer a method the ruleset would reject.
+func (o BranchProtectionOptions) SquashOnly() bool {
+	return o.BotManaged || o.Public
+}
+
 func (o BranchProtectionOptions) requireCodeOwners() bool {
 	return !o.Solo && !o.SkipCodeOwners
 }
@@ -516,6 +523,8 @@ func prRuleParams(opts BranchProtectionOptions) map[string]any {
 	if opts.BotManaged || opts.Public {
 		params["dismiss_stale_reviews_on_push"] = false
 		params["require_code_owner_review"] = false
+	}
+	if opts.SquashOnly() {
 		params["allowed_merge_methods"] = []string{"squash"}
 	}
 	if opts.Public && !opts.Solo {

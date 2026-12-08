@@ -22,15 +22,16 @@ func (r Repo) SquashOnlyDrift() []string {
 }
 
 // ApplyGeneralSettings enables auto-delete of head branches. It does not
-// change the repository default branch. When botManaged is set it also locks
-// merges down to squash-only (merge commits and rebase merges off) so an
-// automation pipeline's PRs land with a single, linear commit shape; with
-// botManaged off the request body is exactly {"delete_branch_on_merge":true}.
-func (c *Client) ApplyGeneralSettings(owner, repo string, botManaged bool) error {
+// change the repository default branch. When squashOnly is set (the ruleset
+// allows only squash: bot-managed or public repos) it also locks merges down
+// to squash-only (merge commits and rebase merges off) so the repo toggles
+// match the ruleset; with squashOnly off the request body is exactly
+// {"delete_branch_on_merge":true}.
+func (c *Client) ApplyGeneralSettings(owner, repo string, squashOnly bool) error {
 	body := map[string]any{
 		"delete_branch_on_merge": true,
 	}
-	if botManaged {
+	if squashOnly {
 		body["allow_squash_merge"] = true
 		body["allow_merge_commit"] = false
 		body["allow_rebase_merge"] = false

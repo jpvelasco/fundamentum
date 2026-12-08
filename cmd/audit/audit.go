@@ -252,9 +252,8 @@ func runWithClient(client *github.Client, owner, repo string, stdout io.Writer) 
 		return fmt.Errorf("check labels: %w", err)
 	}
 	results = append(results, labels...)
-	if globals.BotManaged {
-		drift := info.SquashOnlyDrift()
-		results = append(results, boolCheck("squash-only merges", len(drift) == 0, strings.Join(drift, ", "), steps.Settings, selector))
+	if opts.SquashOnly() {
+		results = append(results, squashOnlyCheck(info.SquashOnlyDrift(), globals.BotManaged, selector))
 	}
 	for _, f := range files {
 		if !selector.IncludeFile(f.Path) {
@@ -375,6 +374,25 @@ func tagCheck(plan github.RulesetPlan, protectionUnavailable bool, selector step
 	default:
 		return check{Name: name, Status: statusWarn, Detail: "missing"}
 	}
+}
+
+// squashOnlyCheck compares the repo-level merge toggles with a squash-only
+// ruleset. Bot-managed drift FAILs (the profile promises squash-only); a
+// public repo's drift WARNs — the ruleset still rejects the other methods,
+// but the UI and `gh pr merge` keep offering them.
+func squashOnlyCheck(drift []string, botManaged bool, selector steps.Selector) check {
+	const name = "squash-only merges"
+	if botManaged {
+		return boolCheck(name, len(drift) == 0, strings.Join(drift, ", "), steps.Settings, selector)
+	}
+	if c, ok := stepSkipped(steps.Settings, selector); ok {
+		c.Name = name
+		return c
+	}
+	if len(drift) == 0 {
+		return check{Name: name, Status: statusPass}
+	}
+	return check{Name: name, Status: statusWarn, Detail: strings.Join(drift, ", ") + " — the ruleset allows squash only; re-apply to align the repo toggles"}
 }
 
 func boolCheck(name string, pass bool, failDetail, step string, selector steps.Selector) check {

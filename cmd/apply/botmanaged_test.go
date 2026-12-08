@@ -31,7 +31,7 @@ func TestGeneralSettingsBotManaged(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			resetBotManagedGlobals(t)
 			globals.BotManaged = tc.bot
-			item := generalSettingsItem(nil, &tc.info, "owner", "repo")
+			item := generalSettingsItem(nil, &tc.info, "owner", "repo", tc.bot)
 			if item.Action != tc.want {
 				t.Fatalf("item = %+v, want %v", item, tc.want)
 			}
@@ -476,4 +476,13 @@ func TestKeepListDoesNotAffectOtherFiles(t *testing.T) {
 		}
 	}
 	t.Error("codecov.yml not found in plan")
+}
+
+func TestGeneralSettingsSquashOnlyWithoutBotProfile(t *testing.T) {
+	resetBotManagedGlobals(t)
+	info := github.Repo{DeleteBranchOnMerge: true, AllowSquashMerge: true, AllowMergeCommit: true, AllowRebaseMerge: true}
+	item := generalSettingsItem(nil, &info, "owner", "repo", true)
+	if item.Action != wizard.ActionUpdate || !strings.Contains(item.Name, "squash-only") || !strings.Contains(item.Detail, "allow_merge_commit=true") {
+		t.Errorf("a squash-only ruleset must align the repo toggles even without --bot-managed: %+v", item)
+	}
 }

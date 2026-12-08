@@ -867,3 +867,29 @@ func TestAudit_HoldBackLiveCheckError(t *testing.T) {
 		t.Fatalf("expected live gate check error, got %v", err)
 	}
 }
+
+func TestSquashOnlyCheck(t *testing.T) {
+	selector := steps.New(nil, nil)
+	drift := []string{"allow_merge_commit=true"}
+	cases := []struct {
+		name     string
+		drift    []string
+		bot      bool
+		selector steps.Selector
+		want     status
+	}{
+		{"aligned", nil, false, selector, statusPass},
+		{"public drift warns", drift, false, selector, statusWarn},
+		{"bot-managed drift fails", drift, true, selector, statusFail},
+		{"opted out", drift, false, steps.New([]string{"settings"}, nil), statusSkip},
+	}
+	for _, tc := range cases {
+		got := squashOnlyCheck(tc.drift, tc.bot, tc.selector)
+		if got.Status != tc.want || got.Name != "squash-only merges" {
+			t.Errorf("%s: %+v, want status %s", tc.name, got, tc.want)
+		}
+	}
+	if got := squashOnlyCheck(drift, false, selector); !strings.Contains(got.Detail, "re-apply") {
+		t.Errorf("WARN must say how to fix it: %q", got.Detail)
+	}
+}

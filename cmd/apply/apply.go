@@ -354,7 +354,7 @@ func PlanNewRepo(owner, repo, visibility string, stdout io.Writer) error {
 	// Named presets must match a live apply: only strict / --advanced-security
 	// enable GHAS. Interactive dry-run still shows the offered plan line.
 	paid := globals.AdvancedSecurity || github.IsPublicVisibility(visibility) || (globals.DryRun && globals.Preset == "")
-	items, err := buildItems(nil, nil, owner, repo, "main", visibility, rendered, github.RulesetPlan{}, github.RulesetPlan{}, false, false, &github.BranchProtectionOptions{}, paid, pack, stdout)
+	items, err := buildItems(nil, nil, owner, repo, "main", visibility, rendered, github.RulesetPlan{}, github.RulesetPlan{}, false, false, &github.BranchProtectionOptions{BotManaged: globals.BotManaged, Public: github.IsPublicVisibility(visibility)}, paid, pack, stdout)
 	if err != nil {
 		return err
 	}
@@ -424,7 +424,7 @@ func buildItems(
 		})
 	}
 
-	settingsItem := generalSettingsItem(c, info, owner, repo)
+	settingsItem := generalSettingsItem(c, info, owner, repo, opts.SquashOnly())
 	if !selector.IncludeStep(steps.Settings) {
 		settingsItem = optedOutItem(settingsItem.Name, steps.Settings, selector)
 	}
@@ -535,7 +535,7 @@ func optedOutFileItem(path string, selector steps.Selector) wizard.Item {
 	return wizard.Item{Name: path, Action: wizard.ActionSkip, OptOutReason: selector.ExcludeFileReason(path)}
 }
 
-func generalSettingsItem(c *github.Client, info *github.Repo, owner, repo string) wizard.Item {
+func generalSettingsItem(c *github.Client, info *github.Repo, owner, repo string, squashOnly bool) wizard.Item {
 	action := wizard.ActionCreate
 	detail := ""
 	if info != nil {
@@ -544,7 +544,7 @@ func generalSettingsItem(c *github.Client, info *github.Repo, owner, repo string
 		if !info.DeleteBranchOnMerge {
 			drift = append(drift, "delete_branch_on_merge=false")
 		}
-		if globals.BotManaged {
+		if squashOnly {
 			drift = append(drift, info.SquashOnlyDrift()...)
 		}
 		detail = strings.Join(drift, ", ")
@@ -553,17 +553,17 @@ func generalSettingsItem(c *github.Client, info *github.Repo, owner, repo string
 		}
 	}
 	return wizard.Item{
-		Name:   generalSettingsName(),
+		Name:   generalSettingsName(squashOnly),
 		Action: action,
 		Detail: detail,
-		Apply:  func() error { return c.ApplyGeneralSettings(owner, repo, globals.BotManaged) },
+		Apply:  func() error { return c.ApplyGeneralSettings(owner, repo, squashOnly) },
 	}
 }
 
 // generalSettingsName names the settings item so a dry-run shows the
-// bot-managed merge lockdown when the profile is on.
-func generalSettingsName() string {
-	if globals.BotManaged {
+// squash-only merge lockdown when the ruleset enforces it.
+func generalSettingsName(squashOnly bool) string {
+	if squashOnly {
 		return "General settings (squash-only merges, auto-delete branches)"
 	}
 	return "General settings (auto-delete branches)"

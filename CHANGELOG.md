@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Repo merge toggles now match a squash-only ruleset (#361).** Whenever `protect-main` allows
+  squash only (public repos and `--bot-managed`), `apply` also turns off merge commits and rebase
+  merges at the repo level, and `audit` WARNs (FAILs for bot-managed) when they drift. Opt out
+  with `--skip settings`.
+
 - **`apply` no longer piles up "harden repo" PRs, mislabels them, or silently defers checks
   (#345, #346, #352, #356).** PR mode uses one stable branch and updates the open PR on re-run; a
   snapshot-only PR is titled `chore: record fundamentum baseline snapshot` and its body lists the
