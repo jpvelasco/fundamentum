@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`apply` no longer ships a PII gate that would turn main red (#359).** The generated
+  `pii-gate.yml` and helper are held back until a reviewed allowlist is committed and the
+  default tree scans clean under it; the plan says why. Already-installed gate files keep
+  updating, and `audit` does not FAIL files that apply is holding back. Together with the
+  allowlist-first order this means the gate and its policy can no longer land in the wrong
+  order.
 - **An existing `ci.yml` is never rewritten (#348, #357).** It is repo-owned once it exists:
   apply leaves it, names the checks a replacement would remove, and only replaces it when
   you pass `--only .github/workflows/ci.yml`. This stops dropped CI jobs and narrowed

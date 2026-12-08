@@ -152,6 +152,12 @@ func runWithClient(client *github.Client, owner, repo string, stdout io.Writer) 
 	if err != nil {
 		return fmt.Errorf("check pii-gate rollout: %w", err)
 	}
+	// Gate files apply would hold back (no reviewed policy yet, or a dirty
+	// tree) are not expected on the repo, so their absence is not a FAIL.
+	files, _, err = apply.HoldBackPIIGate(client, info, files, rollout)
+	if err != nil {
+		return err
+	}
 	liveWorkflows, err := client.WorkflowFiles(owner, repo)
 	if err != nil {
 		return fmt.Errorf("read workflows to verify required checks: %w", err)

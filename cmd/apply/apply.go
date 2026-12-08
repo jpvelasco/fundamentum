@@ -203,6 +203,13 @@ func runWithClient(client *github.Client, owner, repo string, stdin io.Reader, s
 		return err
 	}
 	_, _ = fmt.Fprintf(stdout, "pii-gate: %s\n\n", rolloutDetail)
+	rendered, heldBack, err := HoldBackPIIGate(client, info, rendered, rollout)
+	if err != nil {
+		return err
+	}
+	if heldBack != "" {
+		_, _ = fmt.Fprintf(stdout, "note: %s\n\n", heldBack)
+	}
 	tagPlan, err := client.PlanTagRuleset(owner, repo)
 	protectionUnavailable = noteProtectionUnavailable(protectionUnavailable, err)
 	if err != nil && !github.IsBranchProtectionUnavailable(err) {

@@ -847,3 +847,17 @@ func TestAudit_WorkflowReadError(t *testing.T) {
 		t.Fatalf("expected workflow read error, got %v", err)
 	}
 }
+
+func TestAudit_HoldBackLiveCheckError(t *testing.T) {
+	resetAuditGlobals(t)
+	_, err := runAuditWithHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/contents/.github/workflows/pii-gate.yml") {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		writePassingAudit(t, w, r, true, true)
+	})
+	if err == nil || !strings.Contains(err.Error(), "check live pii-gate files") {
+		t.Fatalf("expected live gate check error, got %v", err)
+	}
+}
