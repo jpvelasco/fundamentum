@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Solo maintainers are no longer locked out by approval requirements.** A solo
+  `protect-main` ruleset with `required_approving_review_count` > 0 or
+  `require_last_push_approval` is now drift (audit WARN) and `apply` resets both,
+  since the sole maintainer can never satisfy them. Team rulesets keep stricter
+  live values.
+- **PII gate no longer flags obvious test fixtures.** Repeated-digit account IDs
+  (`111111111111`), documentation-placeholder resource IDs, and the public
+  Canonical/Amazon publisher account IDs are exempt by default; real-format IDs
+  are still flagged.
+
 ## [0.9.0] - 2026-12-08
 
 **Feature release.** Repo profile config for policy preferences, stricter

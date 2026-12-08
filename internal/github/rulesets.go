@@ -584,7 +584,26 @@ func strictestPRRule(live map[string]any, opts BranchProtectionOptions) map[stri
 		}
 		merged[k] = v
 	}
+	if opts.Solo {
+		clearSoloLockouts(merged)
+	}
 	return merged
+}
+
+// clearSoloLockouts drops the review gates a solo maintainer can never
+// satisfy: GitHub never lets an author approve their own PR, so any approval
+// count above zero (or last-push approval, which needs a second person) locks
+// the only maintainer out of their own repo. This is the one deliberate
+// exception to "reconcile never weakens".
+func clearSoloLockouts(params map[string]any) {
+	params["required_approving_review_count"] = 0
+	params["require_last_push_approval"] = false
+}
+
+// soloLockedOut reports whether a live pull_request rule demands a second
+// reviewer the solo maintainer cannot supply.
+func soloLockedOut(params map[string]any, opts BranchProtectionOptions) bool {
+	return opts.Solo && (mapInt(params, "required_approving_review_count") > 0 || mapBool(params, "require_last_push_approval"))
 }
 
 // ValidatePolicyChecks enforces the bot-managed rule that every required
@@ -898,6 +917,9 @@ func prRuleWeaker(rule map[string]any, opts BranchProtectionOptions) bool {
 	}
 	params, _ := rule["parameters"].(map[string]any)
 	intended := prRuleParams(opts)
+	if soloLockedOut(params, opts) {
+		return true
+	}
 	for _, key := range []string{"required_review_thread_resolution", "require_code_owner_review", "dismiss_stale_reviews_on_push"} {
 		if mapBool(intended, key) && !mapBool(params, key) {
 			return true

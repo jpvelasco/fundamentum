@@ -86,7 +86,7 @@ func TestMergeBranchRulesetBody_KeepsUnownedRules(t *testing.T) {
 }
 
 func TestMergeBranchRulesetBody_NeverWeakensStricterSettings(t *testing.T) {
-	body := mergeBranchRulesetBody(liveBranchRuleset(), []string{"Lint"}, BranchProtectionOptions{Solo: true})
+	body := mergeBranchRulesetBody(liveBranchRuleset(), []string{"Lint"}, BranchProtectionOptions{SkipCodeOwners: true})
 	pr := ruleFromBody(body, "pull_request")
 	params, _ := pr["parameters"].(map[string]any)
 	if got := mapInt(params, "required_approving_review_count"); got != 1 {
@@ -153,7 +153,7 @@ func TestMergeBranchRulesetBody_MissingChecksRuleAddsOne(t *testing.T) {
 }
 
 func TestBranchRulesetDrift_StricterSettingsAreNotDrift(t *testing.T) {
-	drift := BranchRulesetDrift(liveBranchRuleset(), []string{"Lint"}, BranchProtectionOptions{Solo: true})
+	drift := BranchRulesetDrift(liveBranchRuleset(), []string{"Lint"}, BranchProtectionOptions{SkipCodeOwners: true})
 	for _, d := range drift {
 		if d == "pull_request" {
 			t.Errorf("stricter live review settings must not be drift: %v", drift)
@@ -508,8 +508,8 @@ func TestInferSoloHybridRule(t *testing.T) {
 	// code-owner review on and deadlock the maintainer's own PRs.
 	hybrid := &Ruleset{Rules: []map[string]any{
 		{"type": "pull_request", "parameters": map[string]any{
-			"require_code_owner_review":        false,
-			"dismiss_stale_reviews_on_push":   true,
+			"require_code_owner_review":         false,
+			"dismiss_stale_reviews_on_push":     true,
 			"required_review_thread_resolution": true,
 		}},
 	}}
@@ -519,8 +519,8 @@ func TestInferSoloHybridRule(t *testing.T) {
 
 	team := &Ruleset{Rules: []map[string]any{
 		{"type": "pull_request", "parameters": map[string]any{
-			"require_code_owner_review":        true,
-			"dismiss_stale_reviews_on_push":     true,
+			"require_code_owner_review":     true,
+			"dismiss_stale_reviews_on_push": true,
 		}},
 	}}
 	if inferSolo(team) {
@@ -547,13 +547,13 @@ func TestStrictestPRRule_PreservesLiveParams(t *testing.T) {
 		Conditions:  map[string]any{"ref_name": map[string]any{"include": []any{"~DEFAULT_BRANCH"}}},
 		Rules: []map[string]any{
 			{"type": "pull_request", "parameters": map[string]any{
-				"allowed_merge_methods":                                []any{"squash"},
-				"require_extra_approval_for_unattributed_changes":      true,
-				"required_reviewers":                                   []any{"jpvelasco"},
-				"dismiss_stale_reviews_on_push":                        false,
-				"require_code_owner_review":                            false,
-				"require_last_push_approval":                           false,
-				"required_review_thread_resolution":                    false,
+				"allowed_merge_methods":                           []any{"squash"},
+				"require_extra_approval_for_unattributed_changes": true,
+				"required_reviewers":                              []any{"jpvelasco"},
+				"dismiss_stale_reviews_on_push":                   false,
+				"require_code_owner_review":                       false,
+				"require_last_push_approval":                      false,
+				"required_review_thread_resolution":               false,
 			}},
 		},
 	}
@@ -591,14 +591,14 @@ func TestMergeBranchRulesetBody_PreservesLivePRParams(t *testing.T) {
 		Rules: []map[string]any{
 			{"type": "deletion"},
 			{"type": "pull_request", "parameters": map[string]any{
-				"allowed_merge_methods":                                []any{"squash"},
-				"require_extra_approval_for_unattributed_changes":      true,
-				"required_approving_review_count":                      float64(1),
-				"required_review_thread_resolution":                    false,
+				"allowed_merge_methods":                           []any{"squash"},
+				"require_extra_approval_for_unattributed_changes": true,
+				"required_approving_review_count":                 float64(1),
+				"required_review_thread_resolution":               false,
 			}},
 		},
 	}
-	body := mergeBranchRulesetBody(live, []string{"Lint"}, BranchProtectionOptions{Solo: true})
+	body := mergeBranchRulesetBody(live, []string{"Lint"}, BranchProtectionOptions{SkipCodeOwners: true})
 	pr := ruleFromBody(body, "pull_request")
 	params, _ := pr["parameters"].(map[string]any)
 
@@ -613,5 +613,36 @@ func TestMergeBranchRulesetBody_PreservesLivePRParams(t *testing.T) {
 	}
 	if !mapBool(params, "required_review_thread_resolution") {
 		t.Error("weaker live thread resolution must be raised to baseline")
+	}
+}
+
+// A solo maintainer cannot approve their own PR, so a live approval count
+// (or last-push approval) above zero is drift and reconcile clears it. Team
+// mode keeps the stricter live values.
+func TestSoloLockoutIsDriftAndCleared(t *testing.T) {
+	solo := BranchProtectionOptions{Solo: true}
+	team := BranchProtectionOptions{SkipCodeOwners: true}
+	for name, params := range map[string]map[string]any{
+		"approval count": {"required_approving_review_count": float64(1)},
+		"last push":      {"require_last_push_approval": true},
+	} {
+		params["required_review_thread_resolution"] = true
+		params["dismiss_stale_reviews_on_push"] = true
+		rule := map[string]any{"type": "pull_request", "parameters": params}
+		if !prRuleWeaker(rule, solo) {
+			t.Errorf("%s: solo lockout must be drift", name)
+		}
+		if prRuleWeaker(rule, team) {
+			t.Errorf("%s: team mode must keep stricter live values", name)
+		}
+		got := strictestPRRule(rule, solo)
+		if mapInt(got, "required_approving_review_count") != 0 || mapBool(got, "require_last_push_approval") {
+			t.Errorf("%s: solo reconcile must clear lockouts, got %v", name, got)
+		}
+		kept := strictestPRRule(rule, team)
+		if mapInt(kept, "required_approving_review_count") != mapInt(params, "required_approving_review_count") ||
+			mapBool(kept, "require_last_push_approval") != mapBool(params, "require_last_push_approval") {
+			t.Errorf("%s: team reconcile must preserve live values, got %v", name, kept)
+		}
 	}
 }

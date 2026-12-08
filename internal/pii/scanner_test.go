@@ -221,3 +221,23 @@ func TestCLI(t *testing.T) {
 		t.Fatal("CLI valid input must pass")
 	}
 }
+
+func TestExemptSyntheticPatterns(t *testing.T) {
+	for value, want := range map[string]bool{
+		"111111111111":               true,
+		"555555555555":               true,
+		"099720109477":               true,
+		"i-0123456789abcdef0":        true,
+		"vpc-0abcdef1234567890":      true,
+		"sg-0123456789abcdef0":       true,
+		fixture():                    false,
+		"111111111" + "112":          false,
+		"ami-0" + "1b2c3d4e5f6a7b8c": false,
+		"i-0aaaaaaaaaaaaaaaa":        false,
+	} {
+		matches := ScanBytes([]byte(value), nil)
+		if got := len(matches) == 0; got != want {
+			t.Errorf("exempt(%q) = %v, want %v", SafePath(value), got, want)
+		}
+	}
+}
