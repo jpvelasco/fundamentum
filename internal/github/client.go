@@ -40,6 +40,10 @@ type Client struct {
 	// it is never refreshed after a write, so callers use it only before
 	// mutating a repo.
 	workflows map[string]map[string]string
+	// stats counts requests and tracks the last rate-limit headers. It is a
+	// pointer so the client copies made for quiet or long-timeout requests
+	// share one tally.
+	stats *callStats
 }
 
 // NewClient creates a Client, falling back to GITHUB_TOKEN env var if token is empty.
@@ -51,6 +55,7 @@ func NewClient(token string, verbose bool) *Client {
 		Token:   token,
 		Verbose: verbose,
 		baseURL: defaultBase,
+		stats:   &callStats{},
 		client: &http.Client{
 			Timeout: 30 * time.Second,
 		},
@@ -108,7 +113,7 @@ func (c *Client) do(method, path string, body any) (*http.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !retryable(method, resp) || attempt >= maxAttempts-1 {
+		if !retryable(method, resp) || attempt >= maxAttempts-1 || rateLimitWait(resp) > maxRateLimitWait {
 			return resp, nil
 		}
 		// Drain and close before retrying so the connection can be reused.
@@ -145,7 +150,11 @@ func (c *Client) doOnce(method, path string, body any) (*http.Response, error) {
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	return c.client.Do(req)
+	resp, err := c.client.Do(req)
+	if err == nil {
+		c.stats.record(resp)
+	}
+	return resp, err
 }
 
 // backoffDelay returns the pause before a retry. An injected retryDelay (used
@@ -236,6 +245,14 @@ func (c *Client) put(path string) (*http.Response, error) {
 type HTTPError struct {
 	StatusCode int
 	Msg        string
+	// RateLimited marks a 403/429 caused by the API quota, not permissions.
+	RateLimited bool
+}
+
+// IsRateLimited reports whether err is a GitHub API rate-limit refusal.
+func IsRateLimited(err error) bool {
+	var he *HTTPError
+	return errors.As(err, &he) && he.RateLimited
 }
 
 func (e *HTTPError) Error() string {
@@ -253,6 +270,9 @@ func hasStatusCode(err error, code int) bool {
 func expectStatus(action string, resp *http.Response, want ...int) error {
 	if slices.Contains(want, resp.StatusCode) {
 		return nil
+	}
+	if msg, limited := rateLimitMessage(resp); limited {
+		return &HTTPError{StatusCode: resp.StatusCode, RateLimited: true, Msg: action + ": " + msg}
 	}
 	b, _ := io.ReadAll(resp.Body)
 	return &HTTPError{StatusCode: resp.StatusCode, Msg: fmt.Sprintf("%s: %s: %s", action, resp.Status, b)}

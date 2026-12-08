@@ -39,6 +39,9 @@ func (c *Client) safeTreeGet(path string, result any, missingOK bool) (bool, err
 	if missingOK && resp.StatusCode == http.StatusNotFound {
 		return false, nil
 	}
+	if msg, limited := rateLimitMessage(resp); limited {
+		return false, &HTTPError{StatusCode: resp.StatusCode, RateLimited: true, Msg: "read tracked tree: " + msg}
+	}
 	if resp.StatusCode != http.StatusOK {
 		return false, &HTTPError{StatusCode: resp.StatusCode, Msg: fmt.Sprintf("read tracked tree: HTTP %d; verify access and retry", resp.StatusCode)}
 	}
@@ -105,7 +108,11 @@ func (c *Client) TrackedTree(owner, repo, branch string) (string, []TrackedBlob,
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
-	cache := map[string][]byte{}
+	want := make(map[string]bool, len(blobs))
+	for _, sha := range blobs {
+		want[sha] = true
+	}
+	cache := c.readTarballBlobs(base, commit.SHA, want)
 	result := make([]TrackedBlob, 0, len(paths))
 	for _, path := range paths {
 		sha := blobs[path]

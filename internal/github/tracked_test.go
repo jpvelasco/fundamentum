@@ -37,6 +37,9 @@ func TestTrackedTree(t *testing.T) {
 					}
 				case "/repos/o/r/git/trees/sub":
 					body = map[string]any{"sha": "sub", "tree": []any{map[string]any{"path": "a", "type": "blob", "sha": "blob"}}}
+				case "/repos/o/r/tarball/head":
+					http.NotFound(w, r)
+					return
 				case "/repos/o/r/git/blobs/blob":
 					blobReads++
 					body = map[string]any{"sha": "blob", "size": 4, "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte("data"))}
