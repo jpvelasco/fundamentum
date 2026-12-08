@@ -895,7 +895,7 @@ func TestRunWithClient_DropsUnreportableDefaultChecks(t *testing.T) {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/contents/.github/workflows"):
 			_, _ = w.Write([]byte(`[{"path":".github/workflows/ci.yml","type":"file"}]`))
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/contents/.github/workflows/ci.yml"):
-			_, _ = w.Write([]byte(`{"encoding":"base64","content":"` + base64.StdEncoding.EncodeToString([]byte("jobs:\n  build:\n    name: Build\n  test:\n    name: Test\n")) + `"}`))
+			_ = json.NewEncoder(w).Encode(map[string]string{"encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte("jobs:\n  build:\n    name: Build\n  test:\n    name: Test\n"))})
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/rulesets"):
 			body, _ := io.ReadAll(r.Body)
 			if strings.Contains(string(body), `"protect-main"`) {
