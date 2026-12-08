@@ -96,8 +96,11 @@ func TestExecute_Root(t *testing.T) {
 // Test that Execute() calls os.Exit on error by checking the command structure.
 func TestExecute_CommandStructure(t *testing.T) {
 	cmd := newRootCmd()
-	if len(cmd.Commands()) != 7 {
-		t.Errorf("expected 7 subcommands, got %d", len(cmd.Commands()))
+	if len(cmd.Commands()) != 8 {
+		t.Errorf("expected 8 subcommands, got %d", len(cmd.Commands()))
+	}
+	if scan, _, err := cmd.Find([]string{"pii-scan"}); err != nil || scan == cmd {
+		t.Fatal("expected pii-scan subcommand")
 	}
 	bootstrap, _, err := cmd.Find([]string{"pii-bootstrap"})
 	if err != nil || bootstrap == cmd {

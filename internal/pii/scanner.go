@@ -262,6 +262,48 @@ func ScanFile(name string, data []byte, policy Policy) Report {
 	return report
 }
 
+// tally scans files against one policy, printing findings as it goes and the
+// waiver summary at the end, so every front end (CI helper, local scan)
+// reports identically.
+type tally struct {
+	policy  Policy
+	out     io.Writer
+	count   int
+	waivers waivers
+}
+
+func newTally(policy Policy, out io.Writer) *tally {
+	return &tally{policy: policy, out: out}
+}
+
+func (t *tally) file(name string, body []byte) {
+	report := ScanFile(name, body, t.policy)
+	t.count += len(report.Matches)
+	WriteMatches(t.out, name, report.Matches)
+	t.waivers.add(name, report)
+}
+
+// finish writes the waiver summary and returns the number of findings.
+func (t *tally) finish() int {
+	t.waivers.write(t.out)
+	return t.count
+}
+
+// ScanFiles scans the named files through read and returns the finding
+// count. It is the local entry point: same policy, exemptions, and output as
+// the CI helper. A file that cannot be read is an error, never a pass.
+func ScanFiles(names []string, read func(string) ([]byte, error), policy Policy, out io.Writer) (int, error) {
+	t := newTally(policy, out)
+	for _, name := range names {
+		body, err := read(name)
+		if err != nil {
+			return 0, fmt.Errorf("cannot read %s", SafePath(name))
+		}
+		t.file(name, body)
+	}
+	return t.finish(), nil
+}
+
 // waivers collects what reviewed exemptions let through, so the run log shows
 // reviewers exactly what was waved past the gate.
 type waivers struct {
@@ -398,21 +440,16 @@ func Run(manifest io.Reader, batch io.ReadSeeker, out io.Writer) int {
 		_, _ = fmt.Fprintln(out, "cannot rewind tracked blobs")
 		return 2
 	}
-	count := 0
-	var summary waivers
+	t := newTally(policy, out)
 	err = walkBatch(batch, entries, func(file string, body []byte) error {
-		report := ScanFile(file, body, policy)
-		count += len(report.Matches)
-		WriteMatches(out, file, report.Matches)
-		summary.add(file, report)
+		t.file(file, body)
 		return nil
 	})
 	if err != nil {
 		_, _ = fmt.Fprintln(out, err)
 		return 2
 	}
-	summary.write(out)
-	if count > 0 {
+	if t.finish() > 0 {
 		return 1
 	}
 	_, _ = fmt.Fprintln(out, "pii-gate: tracked tree clean")

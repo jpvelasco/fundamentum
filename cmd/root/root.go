@@ -10,6 +10,7 @@ import (
 	"github.com/jpvelasco/fundamentum/cmd/globals"
 	"github.com/jpvelasco/fundamentum/cmd/mcp"
 	"github.com/jpvelasco/fundamentum/cmd/piibootstrap"
+	"github.com/jpvelasco/fundamentum/cmd/piiscan"
 	"github.com/jpvelasco/fundamentum/cmd/repoinit"
 	"github.com/jpvelasco/fundamentum/cmd/revert"
 )
@@ -29,6 +30,7 @@ Examples:
   fundamentum init OWNER/REPO               # create and harden new repo
   fundamentum audit OWNER/REPO              # verify the harden baseline
   fundamentum pii-bootstrap OWNER/REPO      # local cloud-ID policy for review
+  fundamentum pii-scan --staged             # run the CI PII gate locally (pre-commit)
   fundamentum --preset oss apply OWNER/REPO # non-interactive public baseline
   fundamentum --preset oss export -o baseline.json
   fundamentum --from baseline.json apply OWNER/REPO
@@ -64,6 +66,7 @@ Examples:
 	cmd.AddCommand(audit.NewCmd())
 	cmd.AddCommand(exportcmd.NewCmd())
 	cmd.AddCommand(piibootstrap.NewCmd())
+	cmd.AddCommand(piiscan.NewCmd())
 	mcp.SetVersion(Version)
 	cmd.AddCommand(mcp.NewCmd())
 	cmd.AddCommand(revert.NewCmd())
