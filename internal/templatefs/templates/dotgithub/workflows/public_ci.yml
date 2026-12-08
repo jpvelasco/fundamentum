@@ -196,23 +196,23 @@ jobs:
       # Coverage floor check (Linux only), run AFTER the Codecov uploads so a
       # failed floor still leaves a usable base report behind. The floor is a
       # repo variable (COVERAGE_FLOOR, default 65) repos can tune. Skips when
-      # coverage.out is missing (no test files yet) or reports 0% (no coverable
-      # code). The Codecov project gate (codecov.yml) remains the authoritative
-      # merge blocker — this CI gate only catches gross regressions early.
+      # coverage.out is missing (no test files yet). The Codecov project gate
+      # (codecov.yml) remains the authoritative merge blocker — this CI gate
+      # only catches gross regressions early.
       - name: Check coverage threshold
         if: matrix.os == 'ubuntu-latest'
         shell: bash
         env:
           COVERAGE_FLOOR: ${{ vars.COVERAGE_FLOOR || '65' }}
         run: |
-          TOTAL=$(go tool cover "-func=coverage.out" 2>/dev/null | tail -1 | awk '{print $3}' | tr -d '%' | cut -d. -f1) || true
-          if [ -z "${TOTAL}" ] || [ "${TOTAL}" = "0" ]; then
-            echo "No coverage statements measured or 0% coverage; skipping floor check"
-            exit 0
-          fi
           if ! [[ "${COVERAGE_FLOOR}" =~ ^[0-9]+$ ]]; then
             echo "::error::COVERAGE_FLOOR must be an integer percentage, got '${COVERAGE_FLOOR}'"
             exit 1
+          fi
+          TOTAL=$(go tool cover "-func=coverage.out" 2>/dev/null | tail -1 | awk '{print $3}' | tr -d '%' | cut -d. -f1) || true
+          if [ -z "${TOTAL}" ]; then
+            echo "No coverage statements measured; skipping floor check"
+            exit 0
           fi
           echo "Coverage: ${TOTAL}% (floor: ${COVERAGE_FLOOR}%)"
           if [ "${TOTAL}" -lt "${COVERAGE_FLOOR}" ]; then
