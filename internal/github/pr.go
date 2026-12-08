@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 )
 
 // FileChange describes a file to be created or updated.
@@ -90,28 +89,80 @@ func (c *Client) CreatePullRequest(owner, repo, title, body, head, base string) 
 	return result.Number, nil
 }
 
-// ApplyViaPR creates a feature branch, commits the non-workflow file changes
-// as ONE commit via the git data API, writes workflow files per-file via the
-// Contents API, and opens a PR. Returns the PR number on success.
-//
-// Workflow files (.github/workflows/…) cannot ride the git data batch:
-// GitHub refuses to create a tree containing a workflow path when the token
-// lacks the workflow scope (404, the same gate that 404s the Contents PUT).
-// They go per-file through the Contents API so a scope-refused write is
-// classified ErrWorkflowLocked and skipped with a warning instead of failing
-// the whole PR — a workflow-scoped token lands them normally, and the bulk
-// of the changes still lands as one clean commit on the PR branch.
-func (c *Client) ApplyViaPR(owner, repo, defaultBranch string, changes []FileChange, stdout io.Writer) (int, error) {
-	// UnixNano keeps consecutive runs in the same second from colliding on a
-	// branch name (POST /git/refs 422s when the branch already exists).
-	branch := fmt.Sprintf("harden-%s-%d", defaultBranch, time.Now().UnixNano())
+// PRMeta is the title and body of the hardening pull request.
+type PRMeta struct {
+	Title string
+	Body  string
+}
 
-	if len(changes) == 0 {
+// HardenBranch is the stable branch ApplyViaPR works on. A fixed name lets a
+// re-run update the open PR instead of opening another one.
+func HardenBranch(defaultBranch string) string {
+	return "harden-" + defaultBranch
+}
+
+// OpenPRForBranch returns the number of the open PR whose head is branch, or
+// 0 when there is none.
+func (c *Client) OpenPRForBranch(owner, repo, branch string) (int, error) {
+	var prs []struct {
+		Number int `json:"number"`
+	}
+	path := repoPath(owner, repo) + "/pulls?state=open&per_page=1&head=" + url.QueryEscape(owner+":"+branch)
+	if err := c.getDecode(path, "list PRs for "+branch, &prs); err != nil {
+		return 0, err
+	}
+	if len(prs) == 0 {
 		return 0, nil
 	}
+	return prs[0].Number, nil
+}
 
-	if err := c.CreatePRBranch(owner, repo, branch, defaultBranch); err != nil {
-		return 0, fmt.Errorf("create branch: %w", err)
+// UpdatePullRequest rewrites the title and body of an open PR.
+func (c *Client) UpdatePullRequest(owner, repo string, number int, meta PRMeta) error {
+	resp, err := c.patch(fmt.Sprintf("%s/pulls/%d", repoPath(owner, repo), number), map[string]any{
+		"title": meta.Title,
+		"body":  meta.Body,
+	})
+	if err != nil {
+		return fmt.Errorf("update PR #%d: %w", number, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return expectStatus(fmt.Sprintf("update PR #%d", number), resp, http.StatusOK)
+}
+
+// ApplyViaPR commits the file changes to the stable harden branch and opens
+// a PR for them. When an open PR already exists for that branch, the changes
+// go on top of it and that PR is updated instead of a second one opening, so
+// re-running apply never piles up "harden repo" PRs. Returns the PR number
+// (0 when nothing needed writing) and whether an existing PR was updated.
+//
+// Non-workflow files ride ONE commit via the git data API; workflow files
+// (.github/workflows/…) cannot — GitHub refuses a tree containing a workflow
+// path when the token lacks the workflow scope (404, the same gate that 404s
+// the Contents PUT) — so they go per-file through the Contents API and a
+// scope-refused write is classified ErrWorkflowLocked and skipped with a
+// warning instead of failing the whole PR.
+func (c *Client) ApplyViaPR(owner, repo, defaultBranch string, changes []FileChange, meta PRMeta, stdout io.Writer) (int, bool, error) {
+	if len(changes) == 0 {
+		return 0, false, nil
+	}
+	branch := HardenBranch(defaultBranch)
+	existing, err := c.OpenPRForBranch(owner, repo, branch)
+	if err != nil {
+		return 0, false, err
+	}
+	if existing == 0 {
+		// A leftover branch from a merged or closed PR would 422 the create.
+		_ = c.deleteBranch(owner, repo, branch)
+		if err := c.CreatePRBranch(owner, repo, branch, defaultBranch); err != nil {
+			return 0, false, fmt.Errorf("create branch: %w", err)
+		}
+	}
+	// Never delete a branch an open PR still points at.
+	cleanup := func() {
+		if existing == 0 {
+			_ = c.deleteBranch(owner, repo, branch)
+		}
 	}
 
 	var batch []FileChange
@@ -127,8 +178,8 @@ func (c *Client) ApplyViaPR(owner, repo, defaultBranch string, changes []FileCha
 	wrote := 0
 	if len(batch) > 0 {
 		if err := c.CommitFiles(owner, repo, branch, batch); err != nil {
-			_ = c.deleteBranch(owner, repo, branch)
-			return 0, fmt.Errorf("commit %d files: %w", len(batch), err)
+			cleanup()
+			return 0, false, fmt.Errorf("commit %d files: %w", len(batch), err)
 		}
 		wrote += len(batch)
 		_, _ = fmt.Fprintf(stdout, "  %-45s  ✓ committed as one commit (%d files)\n", "files", len(batch))
@@ -140,28 +191,31 @@ func (c *Client) ApplyViaPR(owner, repo, defaultBranch string, changes []FileCha
 				_, _ = fmt.Fprintf(stdout, "  %-45s  ⚠ workflow write refused — token lacks workflow scope; skipped (add the scope and re-run to ship it)\n", ch.Path)
 				continue
 			}
-			_ = c.deleteBranch(owner, repo, branch)
-			return 0, fmt.Errorf("upsert %s: %w", ch.Path, err)
+			cleanup()
+			return 0, false, fmt.Errorf("upsert %s: %w", ch.Path, err)
 		}
 		if action != "skipped" {
 			wrote++
 			_, _ = fmt.Fprintf(stdout, "  %-45s  ✓ (%s)\n", ch.Path, action)
 		}
 	}
+	if existing > 0 {
+		if err := c.UpdatePullRequest(owner, repo, existing, meta); err != nil {
+			return 0, false, err
+		}
+		return existing, true, nil
+	}
 	if wrote == 0 {
-		_ = c.deleteBranch(owner, repo, branch)
-		return 0, nil
+		cleanup()
+		return 0, false, nil
 	}
 
-	title := "feat: harden repo — community files, settings, security"
-	body := "Applied repo hardening: branch protection, security features, community health files, and quality gates."
-
-	prNum, err := c.CreatePullRequest(owner, repo, title, body, branch, defaultBranch)
+	prNum, err := c.CreatePullRequest(owner, repo, meta.Title, meta.Body, branch, defaultBranch)
 	if err != nil {
-		_ = c.deleteBranch(owner, repo, branch)
-		return 0, err
+		cleanup()
+		return 0, false, err
 	}
-	return prNum, nil
+	return prNum, false, nil
 }
 
 // deleteBranch removes refs/heads/{branch}. Best-effort cleanup for unused harden branches.

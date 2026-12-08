@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`apply` no longer piles up "harden repo" PRs, mislabels them, or silently defers checks
+  (#345, #346, #352, #356).** PR mode uses one stable branch and updates the open PR on re-run; a
+  snapshot-only PR is titled `chore: record fundamentum baseline snapshot` and its body lists the
+  files it holds; a PR holding only the snapshot no longer defers required checks, and when checks
+  are deferred apply prints the follow-up command.
+
 - **`apply` no longer ships a PII gate that would turn main red (#359).** The generated
   `pii-gate.yml` and helper are held back until a reviewed allowlist is committed and the
   default tree scans clean under it; the plan says why. Already-installed gate files keep

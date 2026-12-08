@@ -77,6 +77,8 @@ func runFlowHandler() http.HandlerFunc {
 			// PR-mode flow: CommitFiles fast-forwards the harden branch.
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`{}`))
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pulls"):
+			_, _ = w.Write([]byte(`[]`))
 		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/pulls"):
 			// PR-mode flow: the batch PR is opened.
 			w.WriteHeader(http.StatusCreated)

@@ -976,9 +976,10 @@ func applyItems(c *github.Client, owner, repo, branch string, items []wizard.Ite
 			fileChanges = append(fileChanges, github.FileChange{Path: revert.BaselinePath, Content: snapBytes})
 		}
 	}
+	alreadyDeferred := opts != nil && opts.SkipStatusChecks
 	switch {
 	case len(fileChanges) > 0 && viaPR:
-		deferRequiredChecks(opts)
+		deferRequiredChecks(opts, fileChanges)
 		if err := applyFilesViaPR(c, owner, repo, branch, fileChanges, stdout); err != nil {
 			return err
 		}
@@ -989,7 +990,7 @@ func applyItems(c *github.Client, owner, repo, branch string, items []wizard.Ite
 			_, _ = fmt.Fprintf(stdout, "  %-45s  ✓ committed as one commit (%d files)\n", "files", len(fileChanges))
 		case github.IsConflict409(err):
 			_, _ = fmt.Fprintf(stdout, "  %-45s  ⚠ branch protection requires PR — switching to PR mode\n", "files")
-			deferRequiredChecks(opts)
+			deferRequiredChecks(opts, fileChanges)
 			if err := applyFilesViaPR(c, owner, repo, branch, fileChanges, stdout); err != nil {
 				return err
 			}
@@ -997,6 +998,10 @@ func applyItems(c *github.Client, owner, repo, branch string, items []wizard.Ite
 			_, _ = fmt.Fprintf(stdout, "  %-45s  ⚠ single commit failed (%v) — applying file by file\n", "files", err)
 			requiredFailed = requiredFailed || applyFilesPerItem(c, owner, repo, branch, fileChanges, opts, stdout)
 		}
+	}
+
+	if opts != nil && opts.SkipStatusChecks && !alreadyDeferred {
+		_, _ = fmt.Fprintf(stdout, "  note: required status checks were left off protect-main while file changes sit in a PR — merge it, then re-run `fundamentum apply %s/%s` to add them\n", owner, repo)
 	}
 
 	// A failed file fallback may leave the snapshot unwritten. Block labels
@@ -1028,16 +1033,20 @@ func applyItems(c *github.Client, owner, repo, branch string, items []wizard.Ite
 	return nil
 }
 
-// applyFilesViaPR batches fileChanges into a single pull request.
+// applyFilesViaPR batches fileChanges into a single pull request, updating
+// the open one when a previous run already created it.
 func applyFilesViaPR(c *github.Client, owner, repo, branch string, changes []github.FileChange, stdout io.Writer) error {
 	_, _ = fmt.Fprintf(stdout, "\n  Creating PR with %d file changes...\n", len(changes))
-	prNum, err := c.ApplyViaPR(owner, repo, branch, changes, stdout)
+	prNum, updated, err := c.ApplyViaPR(owner, repo, branch, changes, prMeta(changes), stdout)
 	if err != nil {
 		return fmt.Errorf("apply via PR: %w", err)
 	}
-	if prNum > 0 {
+	switch {
+	case prNum > 0 && updated:
+		_, _ = fmt.Fprintf(stdout, "  ✓ PR #%d updated: https://github.com/%s/%s/pull/%d\n", prNum, owner, repo, prNum)
+	case prNum > 0:
 		_, _ = fmt.Fprintf(stdout, "  ✓ PR #%d created: https://github.com/%s/%s/pull/%d\n", prNum, owner, repo, prNum)
-	} else {
+	default:
 		for _, change := range changes {
 			if change.Path == revert.BaselinePath {
 				return fmt.Errorf("no snapshot PR persisted — labels unchanged")
@@ -1046,6 +1055,29 @@ func applyFilesViaPR(c *github.Client, owner, repo, branch string, changes []git
 		_, _ = fmt.Fprintf(stdout, "  no file changes to put in a PR\n")
 	}
 	return nil
+}
+
+// onlyBaseline reports whether the baseline snapshot is the sole file change.
+func onlyBaseline(changes []github.FileChange) bool {
+	return len(changes) == 1 && changes[0].Path == revert.BaselinePath
+}
+
+// prMeta titles the PR after what it actually contains: a snapshot-only PR
+// (a ruleset or settings reconcile) must not claim file or security changes.
+func prMeta(changes []github.FileChange) github.PRMeta {
+	if onlyBaseline(changes) {
+		return github.PRMeta{
+			Title: "chore: record fundamentum baseline snapshot",
+			Body:  "Records the pre-apply baseline (`" + revert.BaselinePath + "`) so `fundamentum revert` can undo this run. Settings, security, labels, and rulesets were applied live through the API; this PR changes no other files.",
+		}
+	}
+	var b strings.Builder
+	b.WriteString("Files changed by `fundamentum apply`:\n\n")
+	for _, ch := range changes {
+		b.WriteString("- `" + ch.Path + "`\n")
+	}
+	b.WriteString("\nSettings, security, labels, and rulesets are applied live through the API, not through this PR.")
+	return github.PRMeta{Title: "feat: harden repo — community files, settings, security", Body: b.String()}
 }
 
 // applyFilesPerItem is the fallback direct path: one Contents-API PUT per
@@ -1065,11 +1097,8 @@ func applyFilesPerItem(c *github.Client, owner, repo, branch string, changes []g
 		case err != nil && github.IsConflict409(err):
 			// Protection kicked in mid-fallback — the rest goes to a PR.
 			_, _ = fmt.Fprintf(stdout, "\r  %-45s  ⚠ branch protection requires PR — switching to PR mode\n", ch.Path)
-			deferRequiredChecks(opts)
-			remaining := []github.FileChange{ch}
-			// collect the not-yet-applied remainder
-			rest := changesAfter(changes, ch.Path)
-			remaining = append(remaining, rest...)
+			remaining := append([]github.FileChange{ch}, changesAfter(changes, ch.Path)...)
+			deferRequiredChecks(opts, remaining)
 			if err := applyFilesViaPR(c, owner, repo, branch, remaining, stdout); err != nil {
 				_, _ = fmt.Fprintf(stdout, "  %-45s  ✗ %v\n", "files (PR fallback)", err)
 				requiredFailed = true
@@ -1099,8 +1128,10 @@ func changesAfter(changes []github.FileChange, path string) []github.FileChange 
 
 // deferRequiredChecks drops merge-blocking status checks so an open harden
 // PR is not required to report Codacy/CI contexts that only exist after merge.
-func deferRequiredChecks(opts *github.BranchProtectionOptions) {
-	if opts != nil {
+// A PR carrying only the baseline snapshot adds no workflow, so it cannot
+// deadlock on the checks and they stay required.
+func deferRequiredChecks(opts *github.BranchProtectionOptions, changes []github.FileChange) {
+	if opts != nil && !onlyBaseline(changes) {
 		opts.SkipStatusChecks = true
 	}
 }

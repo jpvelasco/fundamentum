@@ -148,7 +148,7 @@ func TestPIIResolvedIntentApplied(t *testing.T) {
 			item := branchProtectionItem(github.NewClient("token", false).WithBaseURL(srv.URL), "o", "r", "main", "public",
 				github.RulesetPlan{Exists: true, Drift: []string{"checks"}}, false, false, opts, "go", false, io.Discard)
 			if deferred {
-				deferRequiredChecks(opts)
+				deferRequiredChecks(opts, []github.FileChange{{Path: "README.md"}})
 			}
 			// Closures must use preflight intent even if global flags subsequently change.
 			globals.RequireChecks = []string{"unrelated"}
