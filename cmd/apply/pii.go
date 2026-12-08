@@ -84,8 +84,7 @@ func piiReadiness(client *github.Client, info github.Repo, files []templates.Ren
 	}
 	var locations bytes.Buffer
 	for _, blob := range blobs {
-		matches := pii.ScanBytes(blob.Data, policy)
-		pii.WriteMatches(&locations, blob.Path, matches)
+		pii.WriteMatches(&locations, blob.Path, pii.ScanFile(blob.Path, blob.Data, policy).Matches)
 	}
 	if locations.Len() > 0 {
 		result.Detail = "pending scrub or reviewed exact exemptions: " + strings.TrimSpace(locations.String())
