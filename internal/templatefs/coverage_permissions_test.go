@@ -57,8 +57,12 @@ func TestCoverageUploadTrustBoundaries(t *testing.T) {
 					continue
 				}
 				uploads++
-				if step.If != "github.event_name == 'pull_request' && github.event.repository.private == false" {
-					t.Errorf("tokenless upload must be restricted to public PRs: %s", step.If)
+				// Tokenless upload must be restricted to public same-repo PRs.
+				// Fork PRs are excluded because OIDC tokens are not issued to
+				// forked-repo runs (issue #329).
+				wantIf := "github.event_name == 'pull_request' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository"
+				if step.If != wantIf {
+					t.Errorf("tokenless upload must be restricted to public same-repo PRs: %s", step.If)
 				}
 				if len(step.Env) != 0 || step.With["token"] != nil || step.With["use_oidc"] != false {
 					t.Error("PR upload must use neither secrets nor OIDC")
