@@ -16,7 +16,11 @@ import (
 // PIIRollout is shared by apply and audit so enrollment has one policy owner.
 type PIIRollout struct {
 	Ready, OptedOut bool
-	Detail          string
+	// Shippable means a reviewed policy is committed and the pinned default
+	// tree scans clean under it, so shipping the gate files cannot leave
+	// main red. Ready additionally requires the exact gate files to be live.
+	Shippable bool
+	Detail    string
 }
 
 // ResolvePIIChecks adds the pack-neutral check only after reviewed policy and
@@ -54,7 +58,7 @@ func piiReadiness(client *github.Client, info github.Repo, files []templates.Ren
 	optedOut := !selector.IncludeStep(steps.ProtectMain) ||
 		selector.ExcludeFileReason(pii.WorkflowPath) == "--skip" ||
 		selector.ExcludeFileReason(pii.HelperPath) == "--skip"
-	result := PIIRollout{OptedOut: optedOut, Detail: "pending review: run pii-bootstrap, review and merge " + pii.AllowlistPath + ", then ship both gate files and re-apply"}
+	result := PIIRollout{OptedOut: optedOut, Detail: "pending review: run pii-bootstrap, review and merge " + pii.AllowlistPath + ", then re-apply to ship both gate files"}
 	present, err := client.HasPIIPolicy(info.Owner, info.RepoName)
 	if err != nil {
 		return result, err
@@ -78,6 +82,16 @@ func piiReadiness(client *github.Client, info github.Repo, files []templates.Ren
 	if err != nil {
 		return result, err
 	}
+	var locations bytes.Buffer
+	for _, blob := range blobs {
+		matches := pii.ScanBytes(blob.Data, policy)
+		pii.WriteMatches(&locations, blob.Path, matches)
+	}
+	if locations.Len() > 0 {
+		result.Detail = "pending scrub or reviewed exact exemptions: " + strings.TrimSpace(locations.String())
+		return result, nil
+	}
+	result.Shippable = true
 	for _, path := range []string{pii.WorkflowPath, pii.HelperPath} {
 		var expected string
 		for _, file := range files {
@@ -91,21 +105,37 @@ func piiReadiness(client *github.Client, info github.Repo, files []templates.Ren
 			return result, nil
 		}
 	}
-	var locations bytes.Buffer
-	for _, blob := range blobs {
-		matches := pii.ScanBytes(blob.Data, policy)
-		pii.WriteMatches(&locations, blob.Path, matches)
-	}
-	if locations.Len() > 0 {
-		result.Detail = "pending scrub or reviewed exact exemptions: " + strings.TrimSpace(locations.String())
-		return result, nil
-	}
 	result.Ready = true
 	result.Detail = "reviewed policy and baseline gate files are committed; pinned default tree scans clean"
 	if optedOut {
 		result.Detail = "enrollment opted out by --skip/--only/keep; existing requirements remain"
 	}
 	return result, nil
+}
+
+// HoldBackPIIGate drops the generated pii-gate workflow and helper from the
+// plan while shipping them could only turn main red: no reviewed policy yet,
+// or the default tree does not scan clean under it. Gate files already live
+// keep updating (a stale helper is its own defect). Callers print the
+// returned notice, if any, once.
+func HoldBackPIIGate(client *github.Client, info github.Repo, files []templates.RenderedFile, rollout PIIRollout) ([]templates.RenderedFile, string, error) {
+	if rollout.Shippable {
+		return files, "", nil
+	}
+	live, err := client.AnyFileExists(info.Owner, info.RepoName, []string{pii.WorkflowPath, pii.HelperPath})
+	if err != nil {
+		return nil, "", fmt.Errorf("check live pii-gate files: %w", err)
+	}
+	if live {
+		return files, "", nil
+	}
+	kept := slices.DeleteFunc(slices.Clone(files), func(f templates.RenderedFile) bool {
+		return f.Path == pii.WorkflowPath || f.Path == pii.HelperPath
+	})
+	if len(kept) == len(files) {
+		return files, "", nil
+	}
+	return kept, "not shipping " + pii.WorkflowPath + " and " + pii.HelperPath + " yet — a gate that fails on the default branch blocks every PR: " + rollout.Detail, nil
 }
 
 // InspectPIIRule never changes live identity or hides a broken existing gate.

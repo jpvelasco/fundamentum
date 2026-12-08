@@ -20,13 +20,14 @@ func TestPIIRollout(t *testing.T) {
 	for _, tt := range []struct {
 		name, policy, asset, bad string
 		missing, ready, fail     bool
+		unshippable              bool
 		checks, skip, only, keep []string
 	}{
-		{name: "pending", missing: true},
+		{name: "pending", missing: true, unshippable: true},
 		{name: "reviewed empty", ready: true},
 		{name: "old helper", asset: pii.HelperPath},
 		{name: "old workflow", asset: pii.WorkflowPath},
-		{name: "dirty default tree", bad: "42" + "4242424242"},
+		{name: "dirty default tree", bad: "42" + "4242424242", unshippable: true},
 		{name: "exact reviewed", policy: "42" + "4242424242", bad: "42" + "4242424242", ready: true},
 		{name: "invalid policy", policy: "*", fail: true},
 		{name: "workflow skip", skip: []string{pii.WorkflowPath}},
@@ -38,7 +39,7 @@ func TestPIIRollout(t *testing.T) {
 		{name: "custom", checks: []string{"vendor"}, ready: true},
 		{name: "empty override", checks: []string{}, ready: true},
 		{name: "explicit ready", checks: []string{pii.CheckName}, ready: true},
-		{name: "explicit pending", checks: []string{pii.CheckName}, missing: true, fail: true},
+		{name: "explicit pending", checks: []string{pii.CheckName}, missing: true, fail: true, unshippable: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			globals.RequireChecks, globals.SkipSteps, globals.OnlySteps, globals.KeepFiles = tt.checks, tt.skip, tt.only, tt.keep
@@ -97,6 +98,9 @@ func TestPIIRollout(t *testing.T) {
 			wantEnrollment := tt.ready && (tt.checks == nil || slices.Contains(tt.checks, pii.CheckName))
 			if enrolled != wantEnrollment || slices.Contains(shipped, pii.CheckName) != enrolled {
 				t.Fatal("unsafe enrollment or incorrect check ownership")
+			}
+			if rollout.Shippable == tt.unshippable {
+				t.Fatalf("shippable = %v, want %v", rollout.Shippable, !tt.unshippable)
 			}
 			if (rollout.Ready && !rollout.OptedOut) != wantEnrollment {
 				t.Fatal("wrong readiness")
@@ -165,5 +169,51 @@ func TestPIIResolvedIntentApplied(t *testing.T) {
 				t.Fatal("eligible gate must be pinned to Actions")
 			}
 		})
+	}
+}
+
+func TestHoldBackPIIGate(t *testing.T) {
+	gate := []templates.RenderedFile{{Path: pii.WorkflowPath, Content: "w"}, {Path: pii.HelperPath, Content: "h"}, {Path: "README.md", Content: "r"}}
+	for _, tt := range []struct {
+		name      string
+		shippable bool
+		liveFiles bool
+		status    int
+		wantFiles int
+		wantNote  string
+		wantErr   bool
+	}{
+		{"shippable ships", true, false, 200, 3, "", false},
+		{"unshippable and absent is held back", false, false, 404, 1, "not shipping", false},
+		{"unshippable but live keeps refreshing", false, true, 200, 3, "", false},
+		{"live check failure aborts", false, false, 500, 0, "", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tt.status != 200 {
+					w.WriteHeader(tt.status)
+					return
+				}
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			defer srv.Close()
+			got, note, err := HoldBackPIIGate(github.NewClient("t", false).WithBaseURL(srv.URL), github.Repo{Owner: "o", RepoName: "r"}, gate, PIIRollout{Shippable: tt.shippable, Detail: "pending review"})
+			if (err != nil) != tt.wantErr || len(got) != tt.wantFiles && !tt.wantErr || !strings.Contains(note, tt.wantNote) {
+				t.Fatalf("files=%d note=%q err=%v", len(got), note, err)
+			}
+			if tt.wantNote != "" && !strings.Contains(note, "pending review") {
+				t.Fatalf("note must carry the rollout reason: %q", note)
+			}
+		})
+	}
+	// Nothing to hold back when the plan carries no gate files.
+	if got, note, err := HoldBackPIIGate(nil, github.Repo{}, gate[2:], PIIRollout{Shippable: true}); err != nil || note != "" || len(got) != 1 {
+		t.Fatalf("shippable plan must pass through, got %v %q %v", got, note, err)
+	}
+	// Unshippable but the plan has no gate files (e.g. --skip): nothing to drop.
+	absent := httptest.NewServer(http.NotFoundHandler())
+	defer absent.Close()
+	if got, note, err := HoldBackPIIGate(github.NewClient("t", false).WithBaseURL(absent.URL), github.Repo{Owner: "o", RepoName: "r"}, gate[2:], PIIRollout{}); err != nil || note != "" || len(got) != 1 {
+		t.Fatalf("plan without gate files must pass through, got %v %q %v", got, note, err)
 	}
 }
