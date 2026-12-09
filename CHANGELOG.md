@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`fundamentum pii-scan` runs the CI PII gate locally (#360).** `pii-scan [PATH...]`
+  uses the same scanner, exemptions, and `.github/pii-allowlist.txt` as the `pii-gate` check, so a
+  pre-commit hook and CI cannot disagree. Offline; output is `file:line` and shape, never the value.
+
 - **Path-scoped and inline PII exemptions (#358).** `.github/pii-allowlist.txt` accepts
   `path: <glob>` entries (e.g. `**/*_test.go`, `docs/**`) that exempt every identifier shape in
   matching files, and the `pii-gate:ignore` marker waives one line. Whole-tree globs are refused,
