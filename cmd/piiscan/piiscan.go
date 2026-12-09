@@ -26,7 +26,7 @@ func NewCmd() *cobra.Command {
 		Long: "Scan the named files and directories (default: the current directory) using the same shapes, exemptions, and " + pii.AllowlistPath + " as the pii-gate check. " +
 			"Run it from the repository root so paths match the allowlist's path globs. .git is skipped; symlinks are not followed. " +
 			"Exits non-zero on findings or when the scan could not run. Output carries file:line and shape, never the value. " +
-			"Pre-commit hook: `git diff --cached --name-only -z --diff-filter=ACM | xargs -0 -r fundamentum pii-scan` (-r keeps GNU xargs from scanning the whole tree when nothing is staged; modern BSD xargs ignores it).",
+			"Pre-commit hook: `git diff --cached --name-only -z --diff-filter=ACMR | xargs -0 -r fundamentum pii-scan` (-r keeps GNU xargs from scanning the whole tree when nothing is staged; modern BSD xargs ignores it).",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 			return run(args, cmd.OutOrStdout())
