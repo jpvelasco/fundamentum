@@ -53,6 +53,8 @@ func TestExpectedWriteScopeIsPathAndKindScoped(t *testing.T) {
 	for _, f := range []github.WorkflowFinding{
 		{Path: ".github/workflows/other.yml", Detail: `job "x": grants a write scope (contents: write) outside a default-branch-only environment`},
 		{Path: dependabotAutoMergePath, Detail: "uses privileged pull_request_target trigger"},
+		{Path: dependabotAutoMergePath, Detail: `job "auto-merge": grants a write scope (contents: write, id-token: write, pull-requests: write) outside a default-branch-only environment`},
+		{Path: dependabotAutoMergePath, Detail: `job "other": grants a write scope (contents: write, pull-requests: write) outside a default-branch-only environment`},
 	} {
 		if expectedWriteScope(f) {
 			t.Errorf("finding must not be exempt: %+v", f)

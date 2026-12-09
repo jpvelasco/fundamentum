@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Opt-in Dependabot auto-merge (#350).** `--dependabot-auto-merge` (requires `--bot-managed`)
   ships a `pull_request`-only workflow that queues patch/minor Dependabot updates with
   `gh pr merge --auto --squash`, so required checks still gate the merge. A fail-closed guard skips
-  PRs touching release or publishing workflows. Audit exempts only that workflow's own write scope.
+  any PR that changes files under `.github/`. Audit exempts only that workflow's exact shipped write grant.
 
 - **Audit warns on jobs without `timeout-minutes` (#362).** A new `job timeouts` row lists workflow
   jobs that would let a stalled runner hold a merge for GitHub's 6-hour default.
