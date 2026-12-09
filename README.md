@@ -126,6 +126,8 @@ Everything is **idempotent** — re-running is safe and fast.
 - **Keep list:** a baseline `keep` list names shipped files apply must never overwrite, so a hand-tuned workflow survives a re-apply.
 - **Audit:** `audit --bot-managed` reports (never deletes) the Actions token posture, repo secret count, environment branch policies, and workflow concerns. It parses YAML to inspect triggers, local `./` actions, and each job's effective permissions, including inherited grants and `write-all`. Write permissions outside that job's default-branch-only environment and malformed YAML produce warnings.
 
+- **Dependabot auto-merge (opt-in):** `--dependabot-auto-merge` (requires `--bot-managed`) ships `.github/workflows/dependabot-auto-merge.yml`. It runs on `pull_request` only (never `pull_request_target`), acts only on same-repo Dependabot PRs, and runs `gh pr merge --auto --squash` for semver-patch/minor updates — so GitHub still waits for every required check. A fail-closed guard declines any PR that changes files under `.github/` (so release/publish workflows and the github-actions ecosystem stay manual) or whose file list cannot be read. Audit exempts only the workflow's exact shipped `contents` + `pull-requests` write grant from its write-scope warning.
+
 Two guardrails apply: the run **refuses a bot or app token** (it must be driven by a human operator, not the automation it's about to restrict), and it **refuses `--octopus`**.
 
 > **Scope:** the profile hardens repository **settings and shipped templates**. It does **not** vet the code that automation writes — a bot-managed repo still needs review of what its bots merge, exactly as any repo does.
@@ -217,6 +219,7 @@ See GitHub's [installation APIs](https://docs.github.com/en/rest/apps/apps#get-a
 | `--preset`          | Named baseline: `oss` (no prompts), `private` (solo, no GHAS prompt), `strict` (`--strict` + GHAS) |
 | `--from`            | Load a portable JSON baseline from `export` (explicit flags win, including `--flag=false`) |
 | `--octopus`         | Opt in to the third-party Octopus Review workflow (public repos; shares PR diffs with octopus-review.ai) |
+| `--dependabot-auto-merge` | Opt in to the Dependabot auto-merge workflow (requires `--bot-managed`; waits for required checks) |
 | `--codacy-instructions` | Opt in to `.github/instructions/codacy.instructions.md` (Codacy MCP rules for AI agents) |
 | `--bot-managed`      | Opt in to the bot-managed profile: harden repos whose PRs are opened by automation (squash-only merges, read-only default Actions token, no privileged workflow triggers, pinned required checks) |
 | `--app-audit`       | Audit named apps against the `app_audit` baseline; defaults on with `--bot-managed` |

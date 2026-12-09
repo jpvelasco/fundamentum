@@ -288,15 +288,16 @@ func runWithClient(client *github.Client, owner, repo string, stdin io.Reader, s
 // rendered baseline matches what apply would ship.
 func RenderData(client *github.Client, info github.Repo, pack string, orgOwner bool) (templates.RepoData, error) {
 	data := templates.RepoData{
-		Owner:              info.Owner,
-		RepoName:           info.RepoName,
-		DefaultBranch:      info.DefaultBranch,
-		Visibility:         info.Visibility,
-		CodeOwnerLine:      codeOwnerLine(info.Owner, orgOwner),
-		CIPack:             pack,
-		Octopus:            globals.Octopus,
-		CodacyInstructions: globals.CodacyInstructions,
-		BotManaged:         globals.BotManaged,
+		Owner:               info.Owner,
+		RepoName:            info.RepoName,
+		DefaultBranch:       info.DefaultBranch,
+		Visibility:          info.Visibility,
+		CodeOwnerLine:       codeOwnerLine(info.Owner, orgOwner),
+		CIPack:              pack,
+		Octopus:             globals.Octopus,
+		CodacyInstructions:  globals.CodacyInstructions,
+		DependabotAutoMerge: globals.DependabotAutoMerge,
+		BotManaged:          globals.BotManaged,
 	}
 	if client == nil {
 		return data, nil
@@ -776,6 +777,9 @@ func loadFlags() error {
 // pin its app. apply, audit, and init --dry-run all run this (the latter two
 // have no client for the token guardrail).
 func ValidateBotManagedFlags() error {
+	if globals.DependabotAutoMerge && !globals.BotManaged {
+		return fmt.Errorf("--dependabot-auto-merge requires --bot-managed: auto-merge is only safe with the profile's pinned required checks and squash-only merges")
+	}
 	if !globals.BotManaged {
 		return nil
 	}

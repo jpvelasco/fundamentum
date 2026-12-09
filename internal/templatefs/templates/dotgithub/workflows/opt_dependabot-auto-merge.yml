@@ -1,0 +1,78 @@
+# Dependabot auto-merge — OPT-IN: installed with --dependabot-auto-merge, which
+# requires --bot-managed. It enables GitHub auto-merge on Dependabot patch and
+# minor bumps; the PR still waits for every required check, and branch
+# protection decides when it merges. It runs on `pull_request` (never the
+# privileged `pull_request_target`) and only for PRs opened by Dependabot in
+# this repository.
+#
+# FAIL-CLOSED GUARD: auto-merge is skipped unless the guard step positively
+# proves the PR changes nothing under `.github/` (workflows, actions, release
+# and publish pipelines, CODEOWNERS, dependabot.yml). That also keeps the
+# github-actions ecosystem manual: an action bump runs with this repo's
+# secrets once merged, so a human reads it first. A failed, empty, or
+# count-mismatched changed-file list also BLOCKS. The list is captured in a
+# variable and checked explicitly, because `done < <(gh api …)` under
+# `set -e` does not fail the script when `gh api` errors.
+#
+# Jobs write (contents, pull-requests) only to enable auto-merge; audit's
+# workflow scan knows this shipped file when --dependabot-auto-merge is on.
+name: Dependabot auto-merge
+
+on:
+  pull_request:
+    branches: ["{{.DefaultBranch}}"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  auto-merge:
+    name: Dependabot auto-merge
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write        # lets `gh pr merge --auto` enable auto-merge
+      pull-requests: write
+    steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98  # v3.1.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Guard .github changes
+        id: guard
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EXPECTED_COUNT: ${{ github.event.pull_request.changed_files }}
+        run: |
+          set -euo pipefail
+          block() {
+            echo "::notice::auto-merge blocked: $1"
+            echo "blocked=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          if ! files="$(gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/files" --jq '.[].filename')"; then
+            block "could not list the changed files"
+          fi
+          [ -n "$files" ] || block "the changed-file list is empty"
+          count="$(printf '%s\n' "$files" | grep -c .)"
+          [ "$count" = "$EXPECTED_COUNT" ] || block "listed ${count} files but the PR changes ${EXPECTED_COUNT}"
+          if printf '%s\n' "$files" | grep -q '^\.github/'; then
+            block "the PR changes files under .github/; review it manually"
+          fi
+          echo "blocked=false" >> "$GITHUB_OUTPUT"
+
+      - name: Enable auto-merge for patch and minor updates
+        if: steps.guard.outputs.blocked == 'false' && (steps.metadata.outputs.update-type == 'version-update:semver-patch' || steps.metadata.outputs.update-type == 'version-update:semver-minor')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"

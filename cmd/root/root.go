@@ -54,6 +54,7 @@ Examples:
 	cmd.PersistentFlags().BoolVar(&globals.Octopus, "octopus", false, "opt in to the Octopus Review workflow (public repos; shares PR diffs with octopus-review.ai)")
 	cmd.PersistentFlags().BoolVar(&globals.CodacyInstructions, "codacy-instructions", false, "opt in to shipping .github/instructions/codacy.instructions.md (Codacy MCP rules for AI agents)")
 	cmd.PersistentFlags().BoolVar(&globals.BotManaged, "bot-managed", false, "opt in to the bot-managed profile: harden repos whose PRs are opened by automation (squash-only merges, no privileged workflow triggers, read-only default Actions token, pinned required checks)")
+	cmd.PersistentFlags().BoolVar(&globals.DependabotAutoMerge, "dependabot-auto-merge", false, "opt in to the Dependabot auto-merge workflow (requires --bot-managed; queues patch/minor updates to merge once required checks pass)")
 	cmd.PersistentFlags().BoolVar(&globals.AppAudit, "app-audit", false, "audit named GitHub Apps against app_audit baseline policy (audit only; defaults on with --bot-managed)")
 	cmd.PersistentFlags().StringArrayVar(&globals.AppPrivateKeys, "app-private-key", nil, "audit credential: APP_ID=PEM_PATH (repeatable; never exported)")
 	cmd.PersistentFlags().StringArrayVar(&globals.AppPrivateKeyEnvs, "app-private-key-env", nil, "audit credential: APP_ID=ENV_NAME containing a PEM key (repeatable)")

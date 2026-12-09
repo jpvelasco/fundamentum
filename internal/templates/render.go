@@ -60,6 +60,8 @@ type RepoData struct {
 	Octopus bool
 	// CodacyInstructions opts in to .github/instructions/codacy.instructions.md.
 	CodacyInstructions bool
+	// DependabotAutoMerge opts in to .github/workflows/dependabot-auto-merge.yml.
+	DependabotAutoMerge bool
 	// BotManaged opts in to the bot-managed profile. When false, rendering is
 	// byte-identical to the default baseline; when true, a small set of
 	// privileged grants is stripped (see applyBotManagedTransforms).
@@ -107,19 +109,20 @@ func (d RepoData) sanitize() (RepoData, error) {
 	}
 
 	return RepoData{
-		Owner:              d.Owner,
-		RepoName:           d.RepoName,
-		DefaultBranch:      d.DefaultBranch,
-		Visibility:         visibility,
-		CodeOwnerLine:      codeOwnerLine,
-		CIPack:             d.CIPack,
-		Octopus:            d.Octopus,
-		CodacyInstructions: d.CodacyInstructions,
-		BotManaged:         d.BotManaged,
-		ReadmePath:         sanitizeFileName(d.ReadmePath, "README.md"),
-		AgentGuideLine:     sanitizeAgentGuideLine(d.AgentGuideLine),
-		NodeLintCommand:    sanitizeShellLine(d.NodeLintCommand, defaultNodeLintCommand),
-		NodeTestCommand:    sanitizeShellLine(d.NodeTestCommand, defaultNodeTestCommand),
+		Owner:               d.Owner,
+		RepoName:            d.RepoName,
+		DefaultBranch:       d.DefaultBranch,
+		Visibility:          visibility,
+		CodeOwnerLine:       codeOwnerLine,
+		CIPack:              d.CIPack,
+		Octopus:             d.Octopus,
+		CodacyInstructions:  d.CodacyInstructions,
+		DependabotAutoMerge: d.DependabotAutoMerge,
+		BotManaged:          d.BotManaged,
+		ReadmePath:          sanitizeFileName(d.ReadmePath, "README.md"),
+		AgentGuideLine:      sanitizeAgentGuideLine(d.AgentGuideLine),
+		NodeLintCommand:     sanitizeShellLine(d.NodeLintCommand, defaultNodeLintCommand),
+		NodeTestCommand:     sanitizeShellLine(d.NodeTestCommand, defaultNodeTestCommand),
 	}, nil
 }
 
@@ -308,6 +311,8 @@ func optInAllowed(stem string, data RepoData) bool {
 		return data.Octopus
 	case "codacy.instructions.md":
 		return data.CodacyInstructions
+	case "dependabot-auto-merge.yml":
+		return data.DependabotAutoMerge
 	default:
 		return false
 	}

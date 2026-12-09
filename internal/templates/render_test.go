@@ -648,6 +648,28 @@ func TestRenderFromFS_ReadError(t *testing.T) {
 	}
 }
 
+func TestRenderDependabotAutoMergeOptIn(t *testing.T) {
+	const path = ".github/workflows/dependabot-auto-merge.yml"
+	for _, vis := range []string{"public", "private"} {
+		data := RepoData{Owner: "o", RepoName: "r", DefaultBranch: "main", Visibility: vis}
+		files, err := Render(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if containsPath(files, path) {
+			t.Errorf("%s: auto-merge workflow shipped without its flag", vis)
+		}
+		data.DependabotAutoMerge = true
+		files, err = Render(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !containsPath(files, path) {
+			t.Errorf("%s: --dependabot-auto-merge must ship the workflow", vis)
+		}
+	}
+}
+
 func TestRenderOptInGating(t *testing.T) {
 	base := RepoData{Owner: "o", RepoName: "r", DefaultBranch: "main", Visibility: "public"}
 
