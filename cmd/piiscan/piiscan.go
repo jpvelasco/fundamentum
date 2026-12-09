@@ -26,7 +26,7 @@ func NewCmd() *cobra.Command {
 		Long: "Scan the named files and directories (default: the current directory) using the same shapes, exemptions, and " + pii.AllowlistPath + " as the pii-gate check. " +
 			"Run it from the repository root so paths match the allowlist's path globs. .git is skipped; symlinks are not followed. " +
 			"Exits non-zero on findings or when the scan could not run. Output carries file:line and shape, never the value. " +
-			"Pre-commit hook: `git diff --cached --name-only -z --diff-filter=ACM | xargs -0 fundamentum pii-scan` (BSD xargs skips an empty list; GNU needs -r).",
+			"Pre-commit hook: `git diff --cached --name-only -z --diff-filter=ACM | xargs -0 -r fundamentum pii-scan` (-r keeps GNU xargs from scanning the whole tree when nothing is staged; modern BSD xargs ignores it).",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 			return run(args, cmd.OutOrStdout())
@@ -62,15 +62,21 @@ func run(roots []string, out io.Writer) error {
 // skipped (the CI helper scans blobs, so there is nothing to follow).
 func collect(roots []string) ([]string, error) {
 	var paths []string
+	seen := map[string]bool{}
 	for _, root := range roots {
-		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		// Clean so a root like ./docs/a.md matches the tree path CI sees, and
+		// overlapping roots cannot scan (and count) a file twice.
+		err := filepath.WalkDir(filepath.Clean(root), func(p string, d fs.DirEntry, err error) error {
 			switch {
 			case err != nil:
 				return fmt.Errorf("cannot read %s", pii.SafePath(p))
 			case d.IsDir() && d.Name() == ".git":
 				return filepath.SkipDir
 			case d.Type().IsRegular():
-				paths = append(paths, filepath.ToSlash(p))
+				if name := filepath.ToSlash(p); !seen[name] {
+					seen[name] = true
+					paths = append(paths, name)
+				}
 			}
 			return nil
 		})

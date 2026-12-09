@@ -57,6 +57,18 @@ func TestScanNamedPathsAndSymlinks(t *testing.T) {
 	}
 }
 
+func TestScanCleansAndDedupesRoots(t *testing.T) {
+	t.Chdir(t.TempDir())
+	tree(t, map[string]string{"docs/guide.md": id(), ".github/pii-allowlist.txt": "path: docs/**\n"})
+	out, err := scan(t, "./docs/guide.md", "docs", ".")
+	if err != nil {
+		t.Fatalf("a root spelled ./docs/guide.md must match the docs/** exemption like CI: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "waved 1 file(s)") {
+		t.Errorf("overlapping roots must scan each file once: %q", out)
+	}
+}
+
 func TestScanHonorsAllowlistLikeCI(t *testing.T) {
 	t.Chdir(t.TempDir())
 	tree(t, map[string]string{"pkg/scan_test.go": "x := \"" + id() + "\"\n", ".github/pii-allowlist.txt": "path: **/*_test.go\n"})
