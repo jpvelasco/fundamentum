@@ -153,6 +153,27 @@ EOF
 
 ---
 
+## Which checks gate merging
+
+Only the contexts listed in the `protect-main` ruleset's
+`required_status_checks` block a merge — by default the CI pack's jobs
+(Lint, Test, Build, gosec, Trivy, …) plus `pii-gate` once it is enrolled.
+Everything else is informational:
+
+- **Optional uploads** (`Codacy upload`, `Coverage upload`) skip with a notice
+  when their token is missing and never fail the default branch for a
+  credential or vendor outage.
+- **Third-party review bots** (Codacy Static Code Analysis, Octopus Review,
+  Codecov) report on PRs but are not required; do not add a bot check to
+  `protect-main` — a bot that stalls would hold every merge. A bot check that
+  stays `IN_PROGRESS` only leaves the PR `UNSTABLE`, not blocked.
+- **Timeouts and cancellations:** every shipped job sets `timeout-minutes`, and
+  pull-request runs cancel the run they supersede (default-branch pushes are
+  never cancelled). A job that ends *cancelled with zero steps* is a runner
+  capacity failure, not a code failure: re-run just that job.
+
+---
+
 ## Codacy setup (one-time, outside the repo — public repos only)
 
 > **Public repos only:** Codacy's free Open Source plan covers public repos;
