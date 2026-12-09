@@ -1,0 +1,9 @@
+# Reviewed, deliberate differences from fundamentum's baseline templates.
+# Each entry pins the accepted content; any further edit surfaces in audit again.
+
+.github/CONTRIBUTING.md sha256:a49c1c1ffd649e5f21a34f48480ee138056f4955e1c6396531bbb637bceafdbb # repo contributor workflow: Conventional Commits, README/npm README sync, hooks, ordered local validation
+.github/GITHUB_SETTINGS.md sha256:30177d138d0a346a80777c00706cd7030ee42d9ed2b009c4595a580a56a4a538 # describes this solo repo's actual settings; template shows the team profile
+.github/dependabot.yml sha256:e02fc5258b4cc13e01f5c7fa4c941f560e98cea594f5627e0875d885567c1c47 # fleet grouping (codeql-action, artifact-actions, actions) and majors held back for gomod
+.github/workflows/ci.yml sha256:3c56608523cb160fdb2d2580241978b0270d61ff1cff56022cebc3e9e9d0ae7e # repo CI adds npm package tests, PII helper integration test, 3-OS matrix on PRs, race detector on Windows; no coverage floor (Codecov project gate is authoritative)
+.github/workflows/codeql.yml sha256:828366b8ff5c44561c28730ee7b431530d92409fa34f86e7a96c8f6ce6ba8398 # adds the javascript-typescript language for the npm shim and release scripts
+.codacy.yml sha256:4774af5d36e430eef376ca7067b414c955bd20023f8ec2f539287dbe0d663963 # excludes agent guides, tooling state and npm JS shim files from Codacy analysis
