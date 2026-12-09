@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Audit warns on jobs without `timeout-minutes` (#362).** A new `job timeouts` row lists workflow
+  jobs that would let a stalled runner hold a merge for GitHub's 6-hour default.
+
 - **`fundamentum pii-scan` runs the CI PII gate locally (#360).** `pii-scan [PATH...]`
   uses the same scanner, exemptions, and `.github/pii-allowlist.txt` as the `pii-gate` check, so a
   pre-commit hook and CI cannot disagree. Offline; output is `file:line` and shape, never the value.
@@ -32,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   merge under it and how to re-apply as solo.
 
 ### Fixed
+
+- **Shipped CI is bounded and optional uploads cannot redden `main` (#362, #355).** Every job in the
+  shipped workflows now sets `timeout-minutes`; pull-request runs cancel the run they supersede
+  (default-branch pushes never do); `Codacy upload` skips with a notice when its token is missing
+  and its upload step is `continue-on-error`. `GITHUB_SETTINGS.md` now lists which checks gate
+  merging and says a job cancelled with zero steps is a runner failure to re-run, not a code failure.
 
 - **`audit` and `apply` are far cheaper on large repos, and rate limits are explained (#347, #354).**
   The PII-gate scan used to cost one Git Blobs request per unique file — thousands on a large repo,

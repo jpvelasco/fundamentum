@@ -893,3 +893,18 @@ func TestSquashOnlyCheck(t *testing.T) {
 		t.Errorf("WARN must say how to fix it: %q", got.Detail)
 	}
 }
+
+func TestJobTimeoutsCheck(t *testing.T) {
+	selector := steps.New(nil, nil)
+	timed := map[string]string{".github/workflows/ci.yml": "jobs:\n  a:\n    runs-on: x\n    timeout-minutes: 10\n"}
+	if got := jobTimeoutsCheck(timed, selector); got.Status != statusPass {
+		t.Errorf("timed jobs = %+v, want PASS", got)
+	}
+	untimed := map[string]string{".github/workflows/ci.yml": "jobs:\n  lint:\n    runs-on: x\n"}
+	if got := jobTimeoutsCheck(untimed, selector); got.Status != statusWarn || !strings.Contains(got.Detail, ".github/workflows/ci.yml:lint") {
+		t.Errorf("untimed job = %+v, want WARN naming it", got)
+	}
+	if got := jobTimeoutsCheck(untimed, steps.New([]string{"files"}, nil)); got.Status != statusSkip {
+		t.Errorf("opted out = %+v, want SKIP", got)
+	}
+}

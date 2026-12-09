@@ -229,6 +229,7 @@ func runWithClient(client *github.Client, owner, repo string, stdout io.Writer) 
 	results := []check{
 		branchCheck(branchPlan, classicExists, protectionUnavailable, guardExists, selector),
 		reportableChecksCheck(branchPlan, liveWorkflows, selector),
+		jobTimeoutsCheck(liveWorkflows, selector),
 		tagCheck(tagPlan, protectionUnavailable, selector),
 		boolCheck("auto-delete branches", info.DeleteBranchOnMerge, "delete_branch_on_merge is false", steps.Settings, selector),
 		securityCheck(missing, selector),
@@ -357,6 +358,22 @@ func reportableChecksCheck(plan github.RulesetPlan, workflows map[string]string,
 	default:
 		return check{Name: name, Status: statusWarn, Detail: "required but no workflow reports " + strings.Join(missing, ", ") + " — every merge blocks until a job emits it or the ruleset drops it"}
 	}
+}
+
+// jobTimeoutsCheck WARNs on workflow jobs without timeout-minutes: a runner
+// that never picks the job up (or hangs) otherwise holds a required check, and
+// with it the merge, for GitHub's 6-hour default.
+func jobTimeoutsCheck(workflows map[string]string, selector steps.Selector) check {
+	const name = "job timeouts"
+	if c, ok := stepSkipped(steps.Files, selector); ok {
+		c.Name = name
+		return c
+	}
+	untimed := github.UntimedJobs(workflows)
+	if len(untimed) == 0 {
+		return check{Name: name, Status: statusPass}
+	}
+	return check{Name: name, Status: statusWarn, Detail: "no timeout-minutes on " + strings.Join(untimed, ", ") + " — a stalled runner would hold the merge for up to 6 hours"}
 }
 
 // tagCheck judges protect-version-tags as a WARN-level optional check.

@@ -39,6 +39,7 @@ jobs:
       github.event.before != '0000000000000000000000000000000000000000' &&
       github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Did this commit come from a merged pull request?
         id: check
