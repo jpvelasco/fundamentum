@@ -114,6 +114,12 @@ type BranchProtectionOptions struct {
 	// bot-managed mode. Each must carry the integration (app) id that posts
 	// it — a policy check without an app id is refused.
 	PolicyChecks []PolicyCheck
+	// MergeQueue opts in to a merge_queue rule on protect-main: "only code
+	// tested against current main can merge" without the update-and-retest
+	// loop of strict up-to-date. It relaxes the default strict policy, and
+	// the CI templates then also trigger on merge_group. A live merge_queue
+	// rule is never rewritten (its tuning is the operator's).
+	MergeQueue bool
 	// Public indicates a public/open source repo. Public repos enforce
 	// stricter defaults: squash-only merges, review-thread resolution,
 	// stale-review dismissal, and full required checks. Private repos
@@ -126,6 +132,28 @@ type BranchProtectionOptions struct {
 type PolicyCheck struct {
 	Context       string `json:"context"`
 	IntegrationID int64  `json:"integration_id"`
+}
+
+// queueActive reports whether this run manages the merge_queue rule. It is
+// off with SkipStatusChecks (--pr deferral): until the merge_group triggers
+// land, a queue would wait on checks that never report.
+func (o BranchProtectionOptions) queueActive() bool {
+	return o.MergeQueue && !o.SkipStatusChecks
+}
+
+// mergeQueueRule is the default merge_queue rule: squash, green-only grouping,
+// small batches. GitHub rejects the rule where merge queues are unavailable
+// (plan or repository ownership); the apply error says so.
+func mergeQueueRule() map[string]any {
+	return map[string]any{"type": "merge_queue", "parameters": map[string]any{
+		"merge_method":                      "SQUASH",
+		"grouping_strategy":                 "ALLGREEN",
+		"check_response_timeout_minutes":    60,
+		"max_entries_to_build":              5,
+		"max_entries_to_merge":              5,
+		"min_entries_to_merge":              1,
+		"min_entries_to_merge_wait_minutes": 5,
+	}}
 }
 
 // SquashOnly reports whether the protect-main ruleset restricts merges to
@@ -505,6 +533,9 @@ func branchRulesetRules(statusChecks []string, opts BranchProtectionOptions, prP
 	if checks := statusChecksRule(statusChecks, opts); checks != nil {
 		rules = append(rules, checks)
 	}
+	if opts.queueActive() {
+		rules = append(rules, mergeQueueRule())
+	}
 	return rules
 }
 
@@ -669,12 +700,13 @@ func requiredCheckEntries(statusChecks []string, opts BranchProtectionOptions) [
 }
 
 // intendedStrictChecks is the up-to-date policy for a fresh ruleset: true
-// (the shipped baseline) unless the operator explicitly chose otherwise.
+// (the shipped baseline) unless the operator explicitly chose otherwise or a
+// merge queue (which tests the merged result itself) is managed.
 func intendedStrictChecks(opts BranchProtectionOptions) bool {
 	if opts.StrictChecksSet {
 		return opts.StrictChecks
 	}
-	return true
+	return !opts.queueActive()
 }
 
 // statusChecksRuleMerged unions live and intended checks. Bot-managed mode
@@ -709,8 +741,8 @@ func statusChecksRuleMerged(liveRule map[string]any, statusChecks []string, opts
 		}
 	}
 	strict := mapBool(params, "strict_required_status_checks_policy")
-	if opts.StrictChecksSet {
-		strict = opts.StrictChecks
+	if opts.StrictChecksSet || opts.queueActive() {
+		strict = intendedStrictChecks(opts)
 	}
 	rule := statusChecksRuleWith(nil, strict)
 	rule["parameters"].(map[string]any)["required_status_checks"] = merged
@@ -746,7 +778,11 @@ func mergedBranchRules(live *Ruleset, statusChecks []string, opts BranchProtecti
 	} else if rule := statusChecksRule(statusChecks, opts); rule != nil {
 		owned = append(owned, rule)
 	}
-	return mergeOwnedRules(live, owned)
+	merged := mergeOwnedRules(live, owned)
+	if opts.queueActive() && !hasRuleType(live, "merge_queue") {
+		merged = append(merged, mergeQueueRule())
+	}
+	return merged
 }
 
 func tagRulesetBody() map[string]any {
@@ -849,6 +885,9 @@ func BranchRulesetDrift(got *Ruleset, statusChecks []string, opts BranchProtecti
 		if strictChecksWeaker(got, opts) {
 			drift = append(drift, "up-to-date policy")
 		}
+	}
+	if opts.queueActive() && !hasRuleType(got, "merge_queue") {
+		drift = append(drift, "merge_queue")
 	}
 	if opts.BotManaged {
 		drift = append(drift, botManagedDrift(got, statusChecks, opts)...)

@@ -25,6 +25,8 @@ type Baseline struct {
 	Only               []string `json:"only,omitempty"`
 	Octopus            bool     `json:"octopus,omitempty"`
 	CodacyInstructions bool     `json:"codacy_instructions,omitempty"`
+	// MergeQueue adds a merge_queue rule and merge_group CI triggers.
+	MergeQueue bool `json:"merge_queue,omitempty"`
 	// DependabotAutoMerge ships the Dependabot auto-merge workflow
 	// (bot-managed only).
 	DependabotAutoMerge bool `json:"dependabot_auto_merge,omitempty"`
@@ -55,6 +57,7 @@ func CurrentBaseline() Baseline {
 		NoOverwrite:         NoOverwrite,
 		Octopus:             Octopus,
 		CodacyInstructions:  CodacyInstructions,
+		MergeQueue:          MergeQueue,
 		DependabotAutoMerge: DependabotAutoMerge,
 		BotManaged:          BotManaged,
 		AppAudit:            currentAppAudit(),

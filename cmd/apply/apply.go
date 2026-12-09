@@ -162,6 +162,7 @@ func runWithClient(client *github.Client, owner, repo string, stdin io.Reader, s
 	opts.StrictChecks = globals.BranchUpToDate
 	opts.StrictChecksSet = globals.BranchUpToDateSet
 	opts.BotManaged = globals.BotManaged
+	opts.MergeQueue = globals.MergeQueue
 	opts.PolicyChecks = globals.PolicyChecks
 	opts.Public = github.IsPublicVisibility(visibility)
 
@@ -296,6 +297,7 @@ func RenderData(client *github.Client, info github.Repo, pack string, orgOwner b
 		CIPack:              pack,
 		Octopus:             globals.Octopus,
 		CodacyInstructions:  globals.CodacyInstructions,
+		MergeQueue:          globals.MergeQueue,
 		DependabotAutoMerge: globals.DependabotAutoMerge,
 		BotManaged:          globals.BotManaged,
 	}

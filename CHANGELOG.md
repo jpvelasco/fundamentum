@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Opt-in merge queue profile (#363).** `--merge-queue` adds a `merge_queue` rule to `protect-main`,
+  relaxes strict up-to-date (an explicit `--branch-up-to-date` still wins), and adds `merge_group`
+  triggers to the shipped `ci.yml` and `pii-gate.yml` so required checks report on queued merges.
+  `audit` warns when a required check comes only from a workflow without `merge_group`. Deferred
+  with `--pr` until the triggers land; availability depends on plan and repo ownership.
+
 - **Opt-in Dependabot auto-merge (#350).** `--dependabot-auto-merge` (requires `--bot-managed`)
   ships a `pull_request`-only workflow that queues patch/minor Dependabot updates with
   `gh pr merge --auto --squash`, so required checks still gate the merge. A fail-closed guard skips

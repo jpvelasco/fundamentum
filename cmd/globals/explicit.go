@@ -16,6 +16,7 @@ func baselineBools(file Baseline) []boolFlag {
 		{name: "octopus", current: &Octopus, file: file.Octopus},
 		{name: "codacy-instructions", current: &CodacyInstructions, file: file.CodacyInstructions},
 		{name: "bot-managed", current: &BotManaged, file: file.BotManaged},
+		{name: "merge-queue", current: &MergeQueue, file: file.MergeQueue},
 		{name: "dependabot-auto-merge", current: &DependabotAutoMerge, file: file.DependabotAutoMerge},
 	}
 }

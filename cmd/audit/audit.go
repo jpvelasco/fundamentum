@@ -130,6 +130,7 @@ func runWithClient(client *github.Client, owner, repo string, stdout io.Writer) 
 		StrictChecks:    globals.BranchUpToDate,
 		StrictChecksSet: globals.BranchUpToDateSet,
 		BotManaged:      globals.BotManaged,
+		MergeQueue:      globals.MergeQueue,
 		PolicyChecks:    globals.PolicyChecks,
 		Public:          github.IsPublicVisibility(info.Visibility),
 	}
@@ -251,6 +252,9 @@ func runWithClient(client *github.Client, owner, repo string, stdout io.Writer) 
 		detail = "ready; requirement follows --require-checks and protection availability"
 	}
 	results = append(results, check{Name: "pii-gate rollout", Status: rolloutStatus, Detail: detail})
+	if c, ok := mergeGroupCheck(branchPlan, liveWorkflows, selector); ok {
+		results = append(results, c)
+	}
 	labels, err := labelChecks(client, owner, repo, selector)
 	if err != nil {
 		return fmt.Errorf("check labels: %w", err)
@@ -358,6 +362,27 @@ func reportableChecksCheck(plan github.RulesetPlan, workflows map[string]string,
 	default:
 		return check{Name: name, Status: statusWarn, Detail: "required but no workflow reports " + strings.Join(missing, ", ") + " — every merge blocks until a job emits it or the ruleset drops it"}
 	}
+}
+
+// mergeGroupCheck WARNs when protect-main has a merge queue but a required
+// check comes only from a workflow with no merge_group trigger: that context
+// never reports for a queued merge, so the queue stalls until it times out.
+// It reports nothing (ok=false) for rulesets without a merge queue, keeping
+// the default audit output unchanged.
+func mergeGroupCheck(plan github.RulesetPlan, workflows map[string]string, selector steps.Selector) (check, bool) {
+	const name = "merge queue triggers"
+	if !plan.Exists || !github.HasMergeQueue(plan.Live) {
+		return check{}, false
+	}
+	if c, ok := stepSkipped(steps.ProtectMain, selector); ok {
+		c.Name = name
+		return c, true
+	}
+	gaps := github.MergeGroupGaps(workflows, github.RequiredContexts(plan.Live))
+	if len(gaps) == 0 {
+		return check{Name: name, Status: statusPass}, true
+	}
+	return check{Name: name, Status: statusWarn, Detail: "merge queue is on but no merge_group trigger runs " + strings.Join(gaps, ", ") + " — queued merges would wait on checks that never report; add `merge_group:` to those workflows (re-apply with --merge-queue)"}, true
 }
 
 // jobTimeoutsCheck WARNs on workflow jobs without timeout-minutes: a runner
