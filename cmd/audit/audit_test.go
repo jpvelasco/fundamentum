@@ -32,6 +32,7 @@ func resetAuditGlobals(t *testing.T) {
 		globals.OnlySteps = nil
 		globals.Octopus = false
 		globals.CodacyInstructions = false
+		globals.DependabotAutoMerge = false
 		globals.BranchUpToDate = true
 		globals.BranchUpToDateSet = false
 		globals.Strict = false

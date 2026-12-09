@@ -233,6 +233,7 @@ func resetBotManagedGlobals(t *testing.T) {
 	t.Cleanup(func() {
 		globals.BotManaged = false
 		globals.Octopus = false
+		globals.DependabotAutoMerge = false
 		globals.PolicyChecks = nil
 		globals.KeepFiles = nil
 		globals.SkipSteps = nil
@@ -256,6 +257,19 @@ func TestValidateBotManaged_RefusesOctopus(t *testing.T) {
 	err := validateBotManaged(nil)
 	if err == nil || !strings.Contains(err.Error(), "--octopus") {
 		t.Errorf("bot-managed + --octopus must be refused, got %v", err)
+	}
+}
+
+func TestValidateBotManaged_AutoMergeNeedsProfile(t *testing.T) {
+	resetBotManagedGlobals(t)
+	globals.DependabotAutoMerge = true
+	err := ValidateBotManagedFlags()
+	if err == nil || !strings.Contains(err.Error(), "--dependabot-auto-merge requires --bot-managed") {
+		t.Errorf("auto-merge without the profile must be refused, got %v", err)
+	}
+	globals.BotManaged = true
+	if err := ValidateBotManagedFlags(); err != nil {
+		t.Errorf("auto-merge with the profile must validate, got %v", err)
 	}
 }
 

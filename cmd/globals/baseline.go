@@ -25,6 +25,9 @@ type Baseline struct {
 	Only               []string `json:"only,omitempty"`
 	Octopus            bool     `json:"octopus,omitempty"`
 	CodacyInstructions bool     `json:"codacy_instructions,omitempty"`
+	// DependabotAutoMerge ships the Dependabot auto-merge workflow
+	// (bot-managed only).
+	DependabotAutoMerge bool `json:"dependabot_auto_merge,omitempty"`
 	// BotManaged opts in to the bot-managed profile. Default false.
 	BotManaged bool            `json:"bot_managed,omitempty"`
 	AppAudit   *AppAuditConfig `json:"app_audit,omitempty"`
@@ -44,16 +47,17 @@ type Baseline struct {
 // CurrentBaseline snapshots the active flags into a portable baseline.
 func CurrentBaseline() Baseline {
 	b := Baseline{
-		Version:            BaselineVersion,
-		Preset:             Preset,
-		CI:                 CIPack,
-		AdvancedSecurity:   AdvancedSecurity,
-		Strict:             Strict,
-		NoOverwrite:        NoOverwrite,
-		Octopus:            Octopus,
-		CodacyInstructions: CodacyInstructions,
-		BotManaged:         BotManaged,
-		AppAudit:           currentAppAudit(),
+		Version:             BaselineVersion,
+		Preset:              Preset,
+		CI:                  CIPack,
+		AdvancedSecurity:    AdvancedSecurity,
+		Strict:              Strict,
+		NoOverwrite:         NoOverwrite,
+		Octopus:             Octopus,
+		CodacyInstructions:  CodacyInstructions,
+		DependabotAutoMerge: DependabotAutoMerge,
+		BotManaged:          BotManaged,
+		AppAudit:            currentAppAudit(),
 	}
 	if RequireChecks != nil {
 		b.RequireChecks = append([]string{}, RequireChecks...)

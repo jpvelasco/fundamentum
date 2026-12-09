@@ -240,7 +240,9 @@ func TestCurrentBaseline_NewFields(t *testing.T) {
 	OnlySteps = []string{"security"}
 	Octopus = true
 	CodacyInstructions = true
+	DependabotAutoMerge = true
 	t.Cleanup(func() {
+		DependabotAutoMerge = false
 		BranchUpToDate = true
 		BranchUpToDateSet = false
 		SkipSteps = nil
@@ -255,6 +257,7 @@ func TestCurrentBaseline_NewFields(t *testing.T) {
 		`"only"`, `"security"`,
 		`"octopus": true`,
 		`"codacy_instructions": true`,
+		`"dependabot_auto_merge": true`,
 		`"require_branch_up_to_date": false`,
 	} {
 		if !strings.Contains(got, want) {
@@ -271,11 +274,13 @@ func TestApplyBaseline_NewFieldsFillUnset(t *testing.T) {
 		Only:                  []string{"files"},
 		Octopus:               true,
 		CodacyInstructions:    true,
+		DependabotAutoMerge:   true,
 		RequireBranchUpToDate: &falseUpToDate,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	defer func() {
+		DependabotAutoMerge = false
 		BranchUpToDate = true
 		BranchUpToDateSet = false
 	}()
@@ -285,8 +290,8 @@ func TestApplyBaseline_NewFieldsFillUnset(t *testing.T) {
 	if len(OnlySteps) != 1 || OnlySteps[0] != "files" {
 		t.Errorf("OnlySteps = %v", OnlySteps)
 	}
-	if !Octopus || !CodacyInstructions {
-		t.Errorf("opt-in bools not applied: octopus=%v codacy=%v", Octopus, CodacyInstructions)
+	if !Octopus || !CodacyInstructions || !DependabotAutoMerge {
+		t.Errorf("opt-in bools not applied: octopus=%v codacy=%v auto-merge=%v", Octopus, CodacyInstructions, DependabotAutoMerge)
 	}
 	if BranchUpToDate || !BranchUpToDateSet {
 		t.Errorf("tri-state not applied: up-to-date=%v set=%v", BranchUpToDate, BranchUpToDateSet)

@@ -69,6 +69,10 @@ func SkipTokens() []string {
 // Off by default: it shares PR diffs with an external service.
 var Octopus bool
 
+// DependabotAutoMerge opts in to the Dependabot auto-merge workflow. Requires
+// --bot-managed; it still waits on every required check before merging.
+var DependabotAutoMerge bool
+
 // CodacyInstructions opts in to shipping .github/instructions/codacy.instructions.md
 // (Codacy MCP rules for AI coding agents). Off by default: it assumes the
 // repo is on Codacy and an MCP server is available.

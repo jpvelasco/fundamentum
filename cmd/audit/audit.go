@@ -678,7 +678,23 @@ func workflowScanCheck(client *github.Client, owner, repo string, defaultBranchO
 	}
 	var out []check
 	for _, f := range findings {
+		if expectedWriteScope(f) {
+			continue
+		}
 		out = append(out, check{Name: "workflow " + f.Path, Status: statusWarn, Detail: f.Detail})
 	}
+	if len(out) == 0 {
+		return []check{{Name: "workflow scan", Status: statusPass, Detail: "no unexpected privileged triggers, local actions, or unscoped writes"}}
+	}
 	return out
+}
+
+// dependabotAutoMergePath is the shipped auto-merge workflow, whose job-level
+// write scopes are the one expected grant when --dependabot-auto-merge is on.
+const dependabotAutoMergePath = ".github/workflows/dependabot-auto-merge.yml"
+
+// expectedWriteScope reports whether a finding is the opted-in auto-merge
+// workflow's own write grant. Other findings in that file still surface.
+func expectedWriteScope(f github.WorkflowFinding) bool {
+	return globals.DependabotAutoMerge && f.Path == dependabotAutoMergePath && strings.Contains(f.Detail, "grants a write scope")
 }
