@@ -230,6 +230,8 @@ See GitHub's [installation APIs](https://docs.github.com/en/rest/apps/apps#get-a
 | `--branch-up-to-date` | `protect-main`: require branches up to date before merging (default true; unset keeps the live policy on reconcile) |
 | `--version`         | Print version and exit                           |
 
+Command-specific flags: `init --private` defaults to `true` (pass `--private=false` for public); `export --output` / `-o` writes a file instead of stdout; `pii-bootstrap --output` defaults to `.github/pii-allowlist.txt` and refuses overwrite; `revert --mode` selects `full` (default), `files`, or `settings`.
+
 ### Merge queue (opt-in)
 
 Strict up-to-date makes every merge to the default branch put each other open PR BEHIND, forcing an update-branch and a full re-run of required checks. `--merge-queue` (baseline `merge_queue`) keeps the "only code tested against current main merges" guarantee without that loop:
@@ -239,8 +241,6 @@ Strict up-to-date makes every merge to the default branch put each other open PR
 - The shipped `ci.yml` and `pii-gate.yml` also trigger on `merge_group`, so required checks report on queued merges. Hand-tuned workflows need `merge_group:` too; `audit` warns (`merge queue triggers`) when a required check comes only from a workflow without it.
 - With `--pr`, file changes and required checks are deferred, and so is the queue: re-apply after the PR merges.
 - Trade-offs: queued merges wait for a fresh CI run on the merge group, so merges are slower than a direct squash; and GitHub offers merge queues only on some plans and repository ownership types (not every personal-account repo). Where the API rejects the rule, apply reports GitHub's error.
-
-Command-specific flags: `init --private` defaults to `true` (pass `--private=false` for public); `export --output` / `-o` writes a file instead of stdout; `pii-bootstrap --output` defaults to `.github/pii-allowlist.txt` and refuses overwrite; `revert --mode` selects `full` (default), `files`, or `settings`.
 
 ## How it works
 
