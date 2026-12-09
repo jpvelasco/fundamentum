@@ -125,3 +125,25 @@ func TestRunSummarizesWaivers(t *testing.T) {
 		t.Errorf("an unexempted value outside test paths must fail, got %d", code)
 	}
 }
+
+func TestScanFiles(t *testing.T) {
+	files := map[string]string{"a.go": "x := " + fixture() + "\n", "b.go": "clean\n"}
+	read := func(name string) ([]byte, error) {
+		body, ok := files[name]
+		if !ok {
+			return nil, io.ErrUnexpectedEOF
+		}
+		return []byte(body), nil
+	}
+	var out bytes.Buffer
+	count, err := ScanFiles([]string{"a.go", "b.go"}, read, nil, &out)
+	if err != nil || count != 1 || strings.Contains(out.String(), fixture()) || !strings.Contains(out.String(), `"a.go":1: account-id`) {
+		t.Errorf("ScanFiles = %d, %v, %q", count, err, out.String())
+	}
+	if count, err := ScanFiles([]string{"b.go"}, read, nil, io.Discard); err != nil || count != 0 {
+		t.Errorf("clean file = %d, %v", count, err)
+	}
+	if _, err := ScanFiles([]string{"gone.go"}, read, nil, io.Discard); err == nil || !strings.Contains(err.Error(), "cannot read") {
+		t.Errorf("an unreadable file must fail, got %v", err)
+	}
+}

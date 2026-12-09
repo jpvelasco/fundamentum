@@ -22,7 +22,7 @@ func git(t *testing.T, args ...string) {
 
 func write(t *testing.T, name, body string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(name), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(name, []byte(body), 0o600); err != nil {
@@ -95,9 +95,25 @@ func TestScanFailuresAreNotPasses(t *testing.T) {
 	if _, err := scan(t, false, "x"); err == nil || !strings.Contains(err.Error(), "invalid policy") {
 		t.Errorf("a malformed allowlist must fail closed, got %v", err)
 	}
+	if err := os.Remove(".github/pii-allowlist.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(".github/pii-allowlist.txt", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scan(t, false, "x"); err == nil || !strings.Contains(err.Error(), "cannot read .github/pii-allowlist.txt") {
+		t.Errorf("an unreadable allowlist must fail closed, got %v", err)
+	}
 	t.Chdir(t.TempDir())
 	if _, err := scan(t, true); err == nil || !strings.Contains(err.Error(), "git work tree") {
 		t.Errorf("outside a repo = %v, want a git work tree hint", err)
+	}
+}
+
+func TestScanOutsideRepoTrackedMode(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if _, err := scan(t, false); err == nil || !strings.Contains(err.Error(), "git work tree") {
+		t.Errorf("tracked scan outside a repo = %v, want a git work tree hint", err)
 	}
 }
 
