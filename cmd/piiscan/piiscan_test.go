@@ -4,19 +4,22 @@ import (
 	"bytes"
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 func id() string { return "42" + "4242424242" }
 
-func write(t *testing.T, name, body string) {
+// tree materializes files in the current directory. CopyFS creates the
+// directories, so the tests never pick permission bits themselves.
+func tree(t *testing.T, files map[string]string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
-		t.Fatal(err)
+	fsys := fstest.MapFS{}
+	for name, body := range files {
+		fsys[name] = &fstest.MapFile{Data: []byte(body)}
 	}
-	if err := os.WriteFile(name, []byte(body), 0600); err != nil {
+	if err := os.CopyFS(".", fsys); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -30,9 +33,7 @@ func scan(t *testing.T, paths ...string) (string, error) {
 
 func TestScanWalksDirectoriesAndSkipsGit(t *testing.T) {
 	t.Chdir(t.TempDir())
-	write(t, "clean.txt", "nothing\n")
-	write(t, "pkg/bad.go", "x := \""+id()+"\"\n")
-	write(t, ".git/objects/blob", id())
+	tree(t, map[string]string{"clean.txt": "nothing\n", "pkg/bad.go": "x := \"" + id() + "\"\n", ".git/objects/blob": id()})
 	out, err := scan(t)
 	if !errors.Is(err, ErrFindings) || !strings.Contains(out, `"pkg/bad.go":1: account-id`) || strings.Contains(out, id()) {
 		t.Errorf("walk = %q, %v; want a safe finding for pkg/bad.go", out, err)
@@ -44,8 +45,7 @@ func TestScanWalksDirectoriesAndSkipsGit(t *testing.T) {
 
 func TestScanNamedPathsAndSymlinks(t *testing.T) {
 	t.Chdir(t.TempDir())
-	write(t, "ok.txt", "fine\n")
-	write(t, "bad.txt", id())
+	tree(t, map[string]string{"ok.txt": "fine\n", "bad.txt": id()})
 	if err := os.Symlink("bad.txt", "link.txt"); err != nil {
 		t.Skip("symlinks unavailable:", err)
 	}
@@ -59,8 +59,7 @@ func TestScanNamedPathsAndSymlinks(t *testing.T) {
 
 func TestScanHonorsAllowlistLikeCI(t *testing.T) {
 	t.Chdir(t.TempDir())
-	write(t, "pkg/scan_test.go", "x := \""+id()+"\"\n")
-	write(t, ".github/pii-allowlist.txt", "path: **/*_test.go\n")
+	tree(t, map[string]string{"pkg/scan_test.go": "x := \"" + id() + "\"\n", ".github/pii-allowlist.txt": "path: **/*_test.go\n"})
 	out, err := scan(t)
 	if err != nil || !strings.Contains(out, `path exemption "**/*_test.go" waved 1 file(s)`) {
 		t.Errorf("a reviewed path exemption must pass and be summarized: %q, %v", out, err)
@@ -72,16 +71,16 @@ func TestScanFailuresAreNotPasses(t *testing.T) {
 	if _, err := scan(t, "missing.txt"); err == nil || !strings.Contains(err.Error(), "cannot read") {
 		t.Errorf("an unreadable path must fail, got %v", err)
 	}
-	write(t, ".github/pii-allowlist.txt", "not-an-id\n")
+	tree(t, map[string]string{".github/pii-allowlist.txt": "not-an-id\n"})
 	if _, err := scan(t, "."); err == nil || !strings.Contains(err.Error(), "invalid policy") {
 		t.Errorf("a malformed allowlist must fail closed, got %v", err)
 	}
-	if err := os.Remove(".github/pii-allowlist.txt"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(".github/pii-allowlist.txt", 0700); err != nil {
-		t.Fatal(err)
-	}
+}
+
+func TestScanUnreadableAllowlistFailsClosed(t *testing.T) {
+	t.Chdir(t.TempDir())
+	// A directory where the allowlist file belongs cannot be read as one.
+	tree(t, map[string]string{".github/pii-allowlist.txt/x": ""})
 	if _, err := scan(t, "."); err == nil || !strings.Contains(err.Error(), "cannot read .github/pii-allowlist.txt") {
 		t.Errorf("an unreadable allowlist must fail closed, got %v", err)
 	}
@@ -89,7 +88,7 @@ func TestScanFailuresAreNotPasses(t *testing.T) {
 
 func TestNewCmdRunsScan(t *testing.T) {
 	t.Chdir(t.TempDir())
-	write(t, "a.txt", "fine\n")
+	tree(t, map[string]string{"a.txt": "fine\n"})
 	cmd := NewCmd()
 	var out bytes.Buffer
 	cmd.SetOut(&out)
