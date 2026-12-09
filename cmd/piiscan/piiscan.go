@@ -3,12 +3,12 @@
 package piiscan
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
-	"os/exec"
+	"path/filepath"
 
 	"github.com/jpvelasco/fundamentum/internal/pii"
 	"github.com/spf13/cobra"
@@ -20,42 +20,33 @@ var ErrFindings = errors.New("pii-scan: identifier-shaped values found; scrub th
 
 // NewCmd returns the pii-scan subcommand.
 func NewCmd() *cobra.Command {
-	var staged bool
-	cmd := &cobra.Command{
-		Use:   "pii-scan [--staged | PATH...]",
+	return &cobra.Command{
+		Use:   "pii-scan [PATH...]",
 		Short: "Scan local files with the CI PII gate's scanner and allowlist",
-		Long: "Scan the working tree's tracked files (or only the named PATHs, or with --staged only the staged blobs) using the same shapes, exemptions, and " + pii.AllowlistPath + " as the pii-gate check. " +
-			"Exits non-zero on findings or when the scan could not run. Output carries file:line and shape, never the value. Pre-commit hook: `fundamentum pii-scan --staged`.",
+		Long: "Scan the named files and directories (default: the current directory) using the same shapes, exemptions, and " + pii.AllowlistPath + " as the pii-gate check. " +
+			"Run it from the repository root so paths match the allowlist's path globs. .git is skipped; symlinks are not followed. " +
+			"Exits non-zero on findings or when the scan could not run. Output carries file:line and shape, never the value. " +
+			"Pre-commit hook: `git diff --cached --name-only -z --diff-filter=ACM | xargs -0 fundamentum pii-scan` (BSD xargs skips an empty list; GNU needs -r).",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
-			if staged && len(args) > 0 {
-				return errors.New("pass --staged or PATH arguments, not both")
-			}
-			return run(staged, args, cmd.OutOrStdout())
+			return run(args, cmd.OutOrStdout())
 		},
 	}
-	cmd.Flags().BoolVar(&staged, "staged", false, "scan the staged blobs of added, copied, or modified files")
-	return cmd
 }
 
-func run(staged bool, paths []string, out io.Writer) error {
+func run(roots []string, out io.Writer) error {
 	policy, err := loadPolicy()
 	if err != nil {
 		return err
 	}
-	read := os.ReadFile
-	switch {
-	case staged:
-		if paths, err = gitPaths("diff", "--cached", "--name-only", "-z", "--diff-filter=ACM"); err != nil {
-			return err
-		}
-		read = func(name string) ([]byte, error) { return gitOutput("show", ":"+name) }
-	case len(paths) == 0:
-		if paths, err = gitPaths("ls-files", "-z"); err != nil {
-			return err
-		}
+	if len(roots) == 0 {
+		roots = []string{"."}
 	}
-	count, err := pii.ScanFiles(paths, read, policy, out)
+	paths, err := collect(roots)
+	if err != nil {
+		return err
+	}
+	count, err := pii.ScanFiles(paths, os.ReadFile, policy, out)
 	if err != nil {
 		return err
 	}
@@ -64,6 +55,30 @@ func run(staged bool, paths []string, out io.Writer) error {
 	}
 	_, _ = fmt.Fprintf(out, "pii-scan: %d file(s) clean\n", len(paths))
 	return nil
+}
+
+// collect expands roots into slash-separated regular-file paths. Directories
+// are walked without entering .git; symlinks and other non-regular entries are
+// skipped (the CI helper scans blobs, so there is nothing to follow).
+func collect(roots []string) ([]string, error) {
+	var paths []string
+	for _, root := range roots {
+		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			switch {
+			case err != nil:
+				return fmt.Errorf("cannot read %s", pii.SafePath(p))
+			case d.IsDir() && d.Name() == ".git":
+				return filepath.SkipDir
+			case d.Type().IsRegular():
+				paths = append(paths, filepath.ToSlash(p))
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return paths, nil
 }
 
 // loadPolicy reads the working-tree allowlist; an absent file is an empty
@@ -77,26 +92,4 @@ func loadPolicy() (pii.Policy, error) {
 		return nil, fmt.Errorf("cannot read %s: %w", pii.AllowlistPath, err)
 	}
 	return pii.ParsePolicy(body, pii.AllowlistPath)
-}
-
-func gitOutput(args ...string) ([]byte, error) {
-	out, err := exec.Command("git", args...).Output() // #nosec G204 -- fixed git subcommands; only the staged path is interpolated after ":"
-	if err != nil {
-		return nil, fmt.Errorf("git %s failed; run inside a git work tree", args[0])
-	}
-	return out, nil
-}
-
-func gitPaths(args ...string) ([]string, error) {
-	out, err := gitOutput(args...)
-	if err != nil {
-		return nil, err
-	}
-	var paths []string
-	for _, p := range bytes.Split(out, []byte{0}) {
-		if len(p) > 0 {
-			paths = append(paths, string(p))
-		}
-	}
-	return paths, nil
 }

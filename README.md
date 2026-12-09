@@ -88,7 +88,7 @@ fundamentum apply OWNER/REPO --pr
 fundamentum apply OWNER/REPO --only protect-main
 ```
 
-To run the same gate locally (same scanner, exemptions, and allowlist as the CI check), use `fundamentum pii-scan --staged` as a pre-commit hook, or `fundamentum pii-scan` / `pii-scan PATH...` to scan the tracked or named files. It is offline, prints `file:line` and shape only, and exits non-zero on findings.
+To run the same gate locally (same scanner, exemptions, and allowlist as the CI check), run `fundamentum pii-scan [PATH...]` from the repo root (default: the whole tree, skipping `.git`). As a pre-commit hook: `git diff --cached --name-only -z --diff-filter=ACM | xargs -0 fundamentum pii-scan`. It is offline, reads the working tree, prints `file:line` and shape only, and exits non-zero on findings.
 
 Bootstrap uses the GitHub API to scan one pinned default-branch commit. It creates no remote changes, refuses to overwrite local output, and supports `--dry-run` without creating directories. Its local output is deliberately unreviewed. A valid allowlist committed on the default branch signals operator review; the tool cannot prove a human reviewed it.
 

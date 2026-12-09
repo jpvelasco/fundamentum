@@ -30,7 +30,7 @@ Examples:
   fundamentum init OWNER/REPO               # create and harden new repo
   fundamentum audit OWNER/REPO              # verify the harden baseline
   fundamentum pii-bootstrap OWNER/REPO      # local cloud-ID policy for review
-  fundamentum pii-scan --staged             # run the CI PII gate locally (pre-commit)
+  fundamentum pii-scan [PATH...]            # run the CI PII gate locally (pre-commit)
   fundamentum --preset oss apply OWNER/REPO # non-interactive public baseline
   fundamentum --preset oss export -o baseline.json
   fundamentum --from baseline.json apply OWNER/REPO
