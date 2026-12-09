@@ -220,7 +220,7 @@ func cleanChecksWorkflow() string {
 	var b strings.Builder
 	b.WriteString("jobs:\n")
 	for i, name := range append(github.ResolveRequiredChecksForPack(nil, "go"), "pii-gate") {
-		fmt.Fprintf(&b, "  j%d:\n    name: %q\n", i, name)
+		fmt.Fprintf(&b, "  j%d:\n    name: %q\n    timeout-minutes: 10\n", i, name)
 	}
 	return b.String()
 }
