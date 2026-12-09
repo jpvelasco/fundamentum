@@ -60,6 +60,9 @@ type RepoData struct {
 	Octopus bool
 	// CodacyInstructions opts in to .github/instructions/codacy.instructions.md.
 	CodacyInstructions bool
+	// MergeQueue adds a merge_group trigger to the shipped CI workflows so
+	// required checks report on queued merges.
+	MergeQueue bool
 	// DependabotAutoMerge opts in to .github/workflows/dependabot-auto-merge.yml.
 	DependabotAutoMerge bool
 	// BotManaged opts in to the bot-managed profile. When false, rendering is
@@ -117,6 +120,7 @@ func (d RepoData) sanitize() (RepoData, error) {
 		CIPack:              d.CIPack,
 		Octopus:             d.Octopus,
 		CodacyInstructions:  d.CodacyInstructions,
+		MergeQueue:          d.MergeQueue,
 		DependabotAutoMerge: d.DependabotAutoMerge,
 		BotManaged:          d.BotManaged,
 		ReadmePath:          sanitizeFileName(d.ReadmePath, "README.md"),
@@ -247,7 +251,34 @@ func renderFromFS(fsys fs.FS, data RepoData) ([]RenderedFile, error) {
 	if data.BotManaged {
 		files = applyBotManagedTransforms(files)
 	}
+	if data.MergeQueue {
+		files = addMergeGroupTriggers(files)
+	}
 	return files, nil
+}
+
+// mergeGroupWorkflows are the shipped workflows whose jobs are required
+// checks; a merge queue runs them on merge_group events.
+var mergeGroupWorkflows = map[string]bool{
+	".github/workflows/ci.yml":       true,
+	".github/workflows/pii-gate.yml": true,
+}
+
+// pullRequestTrigger matches the shipped `on: pull_request` block, whose
+// branches line is the last line of the trigger list.
+var pullRequestTrigger = regexp.MustCompile(`(?m)^  pull_request:\n    branches: .*\n`)
+
+// addMergeGroupTriggers adds a merge_group trigger after pull_request in the
+// required-check workflows. It runs only with MergeQueue, so the default
+// render stays byte-identical. Templates stay plain YAML (no template
+// directives), which the embedded-YAML validity tests rely on.
+func addMergeGroupTriggers(files []RenderedFile) []RenderedFile {
+	for i, f := range files {
+		if mergeGroupWorkflows[f.Path] {
+			files[i].Content = pullRequestTrigger.ReplaceAllString(f.Content, "${0}  merge_group:\n")
+		}
+	}
+	return files
 }
 
 // botManagedOctocovPath is the private-repo octocov workflow whose

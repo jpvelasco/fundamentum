@@ -73,6 +73,10 @@ var Octopus bool
 // --bot-managed; it still waits on every required check before merging.
 var DependabotAutoMerge bool
 
+// MergeQueue opts in to a merge_queue rule on protect-main (and merge_group
+// triggers in the shipped CI workflows), replacing strict up-to-date.
+var MergeQueue bool
+
 // CodacyInstructions opts in to shipping .github/instructions/codacy.instructions.md
 // (Codacy MCP rules for AI coding agents). Off by default: it assumes the
 // repo is on Codacy and an MCP server is available.

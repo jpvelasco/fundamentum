@@ -648,6 +648,35 @@ func TestRenderFromFS_ReadError(t *testing.T) {
 	}
 }
 
+func TestRenderMergeQueueAddsMergeGroupTrigger(t *testing.T) {
+	for _, pack := range []string{"go", "node", "python", "rust", "generic"} {
+		for _, vis := range []string{"public", "private"} {
+			data := RepoData{Owner: "o", RepoName: "r", DefaultBranch: "main", Visibility: vis, CIPack: pack}
+			off, err := Render(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data.MergeQueue = true
+			on, err := Render(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range off {
+				if strings.Contains(f.Content, "merge_group") {
+					t.Errorf("%s/%s %s: merge_group present without --merge-queue", pack, vis, f.Path)
+				}
+			}
+			for _, path := range []string{".github/workflows/ci.yml", ".github/workflows/pii-gate.yml"} {
+				for _, f := range on {
+					if f.Path == path && !strings.Contains(f.Content, "\n  merge_group:\n") {
+						t.Errorf("%s/%s %s: --merge-queue must add the merge_group trigger", pack, vis, path)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestRenderDependabotAutoMergeOptIn(t *testing.T) {
 	const path = ".github/workflows/dependabot-auto-merge.yml"
 	for _, vis := range []string{"public", "private"} {
