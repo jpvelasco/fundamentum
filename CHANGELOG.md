@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-08
+
+**Minor release.** Safer, cheaper `apply` and `audit` on real repos, a local `pii-scan`, reviewed overrides, and two opt-in profiles (merge queue, Dependabot auto-merge).
+
 ### Added
 
 - **Opt-in merge queue profile (#363).** `--merge-queue` adds a `merge_queue` rule to `protect-main`,
@@ -581,7 +585,8 @@ defaults for public repos, and CI hardening across coverage and fork handling.
 
 - **README badge suite.** CI, release, Go version, npm version/downloads, Codecov, and Codacy coverage/grade badges (Go Report Card excluded — service retired).
 
-[Unreleased]: https://github.com/jpvelasco/fundamentum/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/jpvelasco/fundamentum/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.10.0
 [0.9.1]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.9.1
 [0.9.0]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.9.0
 [0.8.2]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.8.2
