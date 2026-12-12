@@ -5,6 +5,7 @@ on:
     branches: ["{{.DefaultBranch}}"]
   pull_request:
     branches: ["{{.DefaultBranch}}"]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
@@ -61,10 +62,9 @@ jobs:
   build:
     name: Build
     strategy:
-      # Full 3-OS matrix on push to the default branch; PRs skip macOS (10x minutes
-      # on the free tier) — Linux + Windows already cover the cross-platform risk.
+      # Include macOS for default-branch pushes and manual coverage refreshes.
       matrix:
-        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
+        os: ${{ github.ref == 'refs/heads/{{.DefaultBranch}}' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -79,9 +79,9 @@ jobs:
     name: Test
     strategy:
       fail-fast: false  # one leg failing must not cancel the others' coverage uploads
-      # Full 3-OS matrix on push to the default branch; PRs skip macOS to conserve minutes.
+      # Include macOS for default-branch pushes and manual coverage refreshes.
       matrix:
-        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
+        os: ${{ github.ref == 'refs/heads/{{.DefaultBranch}}' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -134,12 +134,10 @@ jobs:
           override_pr: ${{ github.event.number }}
           slug: ${{ github.repository }}
           fail_ci_if_error: false
-      # Hand the reports to the privileged upload jobs as artifacts. The test
-      # job runs untrusted PR code, so it holds no OIDC token and no Codacy
-      # token — the coverage-upload and codacy-upload jobs run only on the
-      # trusted default-branch push and pick these up there.
+      # On default-branch pushes and manual runs, pass the reports to the
+      # upload jobs so the test job can run PR code without upload credentials.
       - name: Save coverage report
-        if: github.event_name == 'push'
+        if: github.ref == 'refs/heads/{{.DefaultBranch}}' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: coverage-${{ matrix.os }}
@@ -150,11 +148,11 @@ jobs:
 
   # Codecov upload, split out of the test job so the OIDC token
   # (id-token: write) is never granted to a job that runs untrusted PR code.
-  # Runs only on the trusted default-branch push. Public PR head reports
-  # upload without credentials from the test job above.
+  # Default-branch pushes and manual runs refresh the base report.
+  # The test job uploads public PR head reports without credentials.
   coverage-upload:
     name: Coverage upload
-    if: github.event_name == 'push'
+    if: github.ref == 'refs/heads/{{.DefaultBranch}}' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: test
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -229,13 +227,11 @@ jobs:
             exit 1
           fi
 
-  # Codacy upload, moved out of the privileged workflow_run forwarder into a
-  # push-only job here. Runs only on the trusted default-branch push and reads
-  # the token from the `codacy` environment, which should be restricted to the
-  # default branch (see GITHUB_SETTINGS.md) so PRs can never reach the secret.
+  # Default-branch pushes and manual runs read the token from the `codacy`
+  # environment. Restrict it to the default branch as described in GITHUB_SETTINGS.md.
   codacy-upload:
     name: Codacy upload
-    if: github.event_name == 'push'
+    if: github.ref == 'refs/heads/{{.DefaultBranch}}' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
