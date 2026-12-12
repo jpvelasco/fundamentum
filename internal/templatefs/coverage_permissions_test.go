@@ -18,9 +18,16 @@ func TestCoverageUploadTrustBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, content := range map[string][]byte{"live": live, "template": template} {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, branch string
+		content      []byte
+	}{
+		{"live", "main", live},
+		{"template", "{{.DefaultBranch}}", template},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			var workflow struct {
+				On          map[string]any
 				Permissions map[string]string
 				Jobs        map[string]struct {
 					If          string
@@ -34,8 +41,11 @@ func TestCoverageUploadTrustBoundaries(t *testing.T) {
 					}
 				}
 			}
-			if err := yaml.Unmarshal(content, &workflow); err != nil {
+			if err := yaml.Unmarshal(tc.content, &workflow); err != nil {
 				t.Fatal(err)
+			}
+			if _, ok := workflow.On["workflow_dispatch"]; !ok {
+				t.Error("CI must support manual coverage refreshes")
 			}
 			for scope, grant := range workflow.Permissions {
 				if grant == "write" {
@@ -51,8 +61,13 @@ func TestCoverageUploadTrustBoundaries(t *testing.T) {
 					t.Errorf("test job grants %s: write", scope)
 				}
 			}
+			trustedRun := "github.ref == 'refs/heads/" + tc.branch + "' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')"
+			var artifactGuard string
 			uploads := 0
 			for _, step := range testJob.Steps {
+				if strings.HasPrefix(step.Uses, "actions/upload-artifact@") && step.With["name"] == "coverage-${{ matrix.os }}" {
+					artifactGuard = step.If
+				}
 				if !strings.HasPrefix(step.Uses, "codecov/codecov-action@") {
 					continue
 				}
@@ -82,9 +97,12 @@ func TestCoverageUploadTrustBoundaries(t *testing.T) {
 			if uploads != 1 {
 				t.Errorf("expected one tokenless PR coverage upload, got %d", uploads)
 			}
+			if artifactGuard != trustedRun {
+				t.Errorf("coverage artifact guard = %q, want %q", artifactGuard, trustedRun)
+			}
 			for _, job := range []string{"coverage-upload", "codacy-upload"} {
-				if workflow.Jobs[job].If != "github.event_name == 'push'" {
-					t.Errorf("privileged %s job must only run on a default-branch push", job)
+				if got := workflow.Jobs[job].If; got != trustedRun {
+					t.Errorf("%s guard = %q, want %q", job, got, trustedRun)
 				}
 			}
 			if workflow.Jobs["coverage-upload"].Permissions["id-token"] != "write" {
