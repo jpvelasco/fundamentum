@@ -146,14 +146,14 @@ func TestDependabotGroupCoverageAcrossEcosystems(t *testing.T) {
 }
 
 func TestDependabotKeepsUnreadableContents(t *testing.T) {
-	for name, response := range map[string]string{
-		"content omitted by GitHub": `{"encoding":"none","content":""}`,
-		"invalid base64":            `{"encoding":"base64","content":"@invalid"}`,
+	for name, response := range map[string]map[string]string{
+		"content omitted by GitHub": {"encoding": "none", "content": ""},
+		"invalid base64":            {"encoding": "base64", "content": "@invalid"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv, c := newTestServer(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/repos/o/r/contents/"+dependabotPath {
-					_, _ = w.Write([]byte(response))
+					_ = json.NewEncoder(w).Encode(response)
 					return
 				}
 				http.NotFound(w, r)
