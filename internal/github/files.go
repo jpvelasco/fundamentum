@@ -58,32 +58,51 @@ func (c *Client) FileStatus(owner, repo, path string, content []byte) (string, e
 // content drift it returns the line-change summary ("+3/-5") computed
 // against the live content. Empty detail means no useful diff (create).
 func (c *Client) FileStatusDetail(owner, repo, path string, content []byte) (action, detail string, err error) {
+	comparison, err := c.CompareFile(owner, repo, path, content)
+	return comparison.Action, comparison.Detail, err
+}
+
+// FileComparison includes the live bytes for an update so policy decisions
+// can use the same revision as the diffstat. Live is nil if the API omitted
+// the content or decoding failed.
+type FileComparison struct {
+	Action string
+	Detail string
+	Live   []byte
+}
+
+// CompareFile reads the file once to determine its action and content drift.
+func (c *Client) CompareFile(owner, repo, path string, content []byte) (FileComparison, error) {
 	// One GET decides everything: existence, drift, and (for updates) the
 	// live content the diffstat summarizes.
 	resp, err := c.get(contentsPath(owner, repo, path))
 	if err != nil {
-		return "", "", fmt.Errorf("check file %s: %w", path, err)
+		return FileComparison{}, fmt.Errorf("check file %s: %w", path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
-		return "create", "", nil
+		return FileComparison{Action: "create"}, nil
 	case resp.StatusCode != http.StatusOK:
-		return "", "", expectStatus("check file "+path, resp, http.StatusOK, http.StatusNotFound)
+		return FileComparison{}, expectStatus("check file "+path, resp, http.StatusOK, http.StatusNotFound)
 	}
 
 	existing, err := decodeExistingContentsFile(resp, path)
 	if err != nil {
-		return "", "", err
+		return FileComparison{}, err
+	}
+	if existing.Encoding == "none" {
+		// The Contents API omits the file bytes for files larger than 1 MiB.
+		return FileComparison{Action: "update"}, nil
 	}
 	if contentsUnchanged(existing.Content, content) {
-		return "skip", "", nil
+		return FileComparison{Action: "skip"}, nil
 	}
 	live, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(existing.Content, "\n", ""))
 	if err != nil {
-		return "update", "", nil // drift is still drift even if the live bytes are odd
+		return FileComparison{Action: "update"}, nil // drift is still drift even if the live bytes are odd
 	}
-	return "update", DiffStat(live, content), nil
+	return FileComparison{Action: "update", Detail: DiffStat(live, content), Live: live}, nil
 }
 
 // DiffStat summarizes the line difference between old and new content as

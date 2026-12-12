@@ -284,8 +284,9 @@ func expectStatus(action string, resp *http.Response, want ...int) error {
 // existingContentsFile is the subset of the Contents API GET response used to
 // detect whether new content differs from what's already committed.
 type existingContentsFile struct {
-	Content string `json:"content"`
-	SHA     string `json:"sha"`
+	Content  string `json:"content"`
+	Encoding string `json:"encoding"`
+	SHA      string `json:"sha"`
 }
 
 // decodeExistingContentsFile reads and parses a Contents API GET response body.
