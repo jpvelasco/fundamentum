@@ -63,7 +63,8 @@ func (c *Client) FileStatusDetail(owner, repo, path string, content []byte) (act
 }
 
 // FileComparison includes the live bytes for an update so policy decisions
-// can use the same revision as the diffstat. Live is nil if decoding failed.
+// can use the same revision as the diffstat. Live is nil if the API omitted
+// the content or decoding failed.
 type FileComparison struct {
 	Action string
 	Detail string
@@ -89,6 +90,10 @@ func (c *Client) CompareFile(owner, repo, path string, content []byte) (FileComp
 	existing, err := decodeExistingContentsFile(resp, path)
 	if err != nil {
 		return FileComparison{}, err
+	}
+	if existing.Encoding == "none" {
+		// The Contents API omits the file bytes for files larger than 1 MiB.
+		return FileComparison{Action: "update"}, nil
 	}
 	if contentsUnchanged(existing.Content, content) {
 		return FileComparison{Action: "skip"}, nil

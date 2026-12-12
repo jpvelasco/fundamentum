@@ -144,3 +144,25 @@ func TestDependabotGroupCoverageAcrossEcosystems(t *testing.T) {
 		})
 	}
 }
+
+func TestDependabotKeepsUnreadableContents(t *testing.T) {
+	for name, response := range map[string]string{
+		"content omitted by GitHub": `{"encoding":"none","content":""}`,
+		"invalid base64":            `{"encoding":"base64","content":"@invalid"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, c := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/repos/o/r/contents/"+dependabotPath {
+					_, _ = w.Write([]byte(response))
+					return
+				}
+				http.NotFound(w, r)
+			})
+			defer srv.Close()
+			action, detail, err := fileItemAction(c, "o", "r", dependabotPath, "version: 2\n")
+			if err != nil || action != wizard.ActionSkip || !strings.Contains(detail, "could not read") {
+				t.Errorf("unreadable Dependabot file: action=%v detail=%q err=%v", action, detail, err)
+			}
+		})
+	}
+}

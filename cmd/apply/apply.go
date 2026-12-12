@@ -921,8 +921,13 @@ func fileItemAction(c *github.Client, owner, repo, path, content string) (wizard
 		if reason, ok := acceptedOverride(c, owner, repo, path, comparison.Live); ok {
 			return wizard.ActionSkip, "intentional override" + reason, nil
 		}
-		if path == dependabotPath && keepsDependabotGroups(comparison.Live, shipped) {
-			return wizard.ActionSkip, "keeping repository Dependabot groups", nil
+		if path == dependabotPath {
+			if comparison.Live == nil {
+				return wizard.ActionSkip, "keeping Dependabot file because apply could not read its groups", nil
+			}
+			if keepsDependabotGroups(comparison.Live, shipped) {
+				return wizard.ActionSkip, "keeping repository Dependabot groups", nil
+			}
 		}
 		return wizard.ActionUpdate, "content differs (" + comparison.Detail + ")", nil
 	default:
