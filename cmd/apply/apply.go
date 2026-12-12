@@ -903,11 +903,12 @@ func otherAliases(canonical string, variants []string) []string {
 // pretending "create" on a failed check would misreport the plan and fail
 // later with confusing PUTs.
 func fileItemAction(c *github.Client, owner, repo, path, content string) (wizard.Action, string, error) {
-	status, detail, err := c.FileStatusDetail(owner, repo, path, []byte(content))
+	shipped := []byte(content)
+	comparison, err := c.CompareFile(owner, repo, path, shipped)
 	if err != nil {
 		return wizard.ActionCreate, "", err
 	}
-	switch status {
+	switch comparison.Action {
 	case "skip":
 		return wizard.ActionSkip, "", nil
 	case "update":
@@ -917,10 +918,13 @@ func fileItemAction(c *github.Client, owner, repo, path, content string) (wizard
 		if path == CIWorkflowPath && !namedInOnly(path) {
 			return wizard.ActionSkip, repoOwnedCIDetail(c, owner, repo, content), nil
 		}
-		if reason, ok := acceptedOverride(c, owner, repo, path); ok {
+		if reason, ok := acceptedOverride(c, owner, repo, path, comparison.Live); ok {
 			return wizard.ActionSkip, "intentional override" + reason, nil
 		}
-		return wizard.ActionUpdate, "content differs (" + detail + ")", nil
+		if path == dependabotPath && keepsDependabotGroups(comparison.Live, shipped) {
+			return wizard.ActionSkip, "keeping repository Dependabot groups", nil
+		}
+		return wizard.ActionUpdate, "content differs (" + comparison.Detail + ")", nil
 	default:
 		return wizard.ActionCreate, "", nil
 	}
@@ -930,13 +934,9 @@ func fileItemAction(c *github.Client, owner, repo, path, content string) (wizard
 // content its overrides file pinned as reviewed, returning the reason note.
 // Apply must not overwrite a reviewed override. Any read problem means "not
 // accepted": apply then plans the normal update.
-func acceptedOverride(c *github.Client, owner, repo, path string) (string, bool) {
+func acceptedOverride(c *github.Client, owner, repo, path string, live []byte) (string, bool) {
 	set, err := c.Overrides(owner, repo)
-	if err != nil || !set.Has(path) {
-		return "", false
-	}
-	live, ok, err := c.ReadFileContents(owner, repo, path)
-	if err != nil || !ok {
+	if err != nil || live == nil {
 		return "", false
 	}
 	verdict, entry := set.Decide(path, live)

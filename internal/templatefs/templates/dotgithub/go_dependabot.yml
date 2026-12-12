@@ -8,9 +8,24 @@ updates:
     schedule:
       interval: "weekly"
     groups:
-      github-actions:
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
+        update-types: ["major", "minor", "patch"]
+      artifact-actions:
+        patterns:
+          - "actions/upload-artifact"
+          - "actions/download-artifact"
+        update-types: ["major", "minor", "patch"]
+      actions:
         patterns:
           - "*"
+        exclude-patterns:
+          - "github/codeql-action*"
+          - "actions/upload-artifact"
+          - "actions/download-artifact"
+        update-types: ["minor", "patch"]
+
   - package-ecosystem: "gomod"
     directory: "/"
     schedule:
@@ -19,3 +34,4 @@ updates:
       gomod:
         patterns:
           - "*"
+        update-types: ["minor", "patch"]

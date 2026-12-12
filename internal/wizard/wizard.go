@@ -89,10 +89,9 @@ func ShouldSkip(item Item, w io.Writer) bool {
 }
 
 // PlanSummary returns a human-readable counts summary of the item plan,
-// e.g. "3 to create, 1 to update, 2 already exist". A skip with Detail is
-// not "already exist" — it is counted as unavailable. A skip with an
-// OptOutReason is counted separately as opted out. Returns "nothing to do"
-// when the plan is entirely skips.
+// e.g. "3 to create, 1 to update, 2 already exist". A kept file exists even
+// when Detail explains the skip. Settings with a skip detail count as
+// unavailable, and explicit opt-outs count separately.
 func PlanSummary(items []Item) string {
 	var toCreate, toUpdate, toUpgrade, alreadyExist, unavailable, optedOut int
 	for _, it := range items {
@@ -101,7 +100,7 @@ func PlanSummary(items []Item) string {
 			switch {
 			case it.OptOutReason != "":
 				optedOut++
-			case it.Detail != "":
+			case it.Content == nil && it.Detail != "":
 				unavailable++
 			default:
 				alreadyExist++
