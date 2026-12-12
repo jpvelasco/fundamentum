@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-12
+
+### Fixed
+
+- `apply` preserves compatible custom Dependabot groups when updating a repository.
+  Older configurations receive the new defaults. CodeQL updates have their own group,
+  the upload and download artifact actions update together, and catch-all groups
+  include only minor and patch updates (#384).
+- The public Go CI template uses Python 3.13 for macOS Codecov uploads so the uploader
+  can install its dependencies (#383).
+
+### Changed
+
+- Maintainers can manually run public Go CI on the default branch to refresh Codecov
+  and Codacy coverage after a Dependabot auto-merge (#382).
+- Building fundamentum from source requires Go 1.26.12 or later (#382).
+
 ## [0.10.0] - 2026-12-08
 
 **Minor release.** Safer, cheaper `apply` and `audit` on real repos, a local `pii-scan`, reviewed overrides, and two opt-in profiles (merge queue, Dependabot auto-merge).
@@ -585,7 +602,8 @@ defaults for public repos, and CI hardening across coverage and fork handling.
 
 - **README badge suite.** CI, release, Go version, npm version/downloads, Codecov, and Codacy coverage/grade badges (Go Report Card excluded — service retired).
 
-[Unreleased]: https://github.com/jpvelasco/fundamentum/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/jpvelasco/fundamentum/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.10.1
 [0.10.0]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.10.0
 [0.9.1]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.9.1
 [0.9.0]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.9.0
