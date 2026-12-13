@@ -281,3 +281,37 @@ func IsBranchProtectionUnavailable(err error) bool {
 	}
 	return false
 }
+
+// IsSecurityFeatureUnavailable reports a 403 that means a security feature
+// (code scanning, GHAS) is not available on this plan. These are distinct from
+// permission errors: the feature is simply not offered on free-tier private
+// repos. Keep needles narrow — broad matching causes false positives on token
+// scope errors (see #224/#244).
+func IsSecurityFeatureUnavailable(err error) bool {
+	if !IsForbidden403(err) {
+		return false
+	}
+	// Never match rate-limit refusals — they are already classified by expectStatus.
+	if IsRateLimited(err) {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	for _, needle := range []string{
+		"code scanning is not enabled",
+		"advanced security must be enabled",
+		"code security or github advanced security must be enabled",
+	} {
+		if strings.Contains(msg, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsPlanGated reports whether an error indicates a feature is unavailable on
+// this plan (free-tier private repos). Combines the branch-protection and
+// security-feature predicates; callers that need to distinguish the two check
+// the specific predicate.
+func IsPlanGated(err error) bool {
+	return IsBranchProtectionUnavailable(err) || IsSecurityFeatureUnavailable(err)
+}

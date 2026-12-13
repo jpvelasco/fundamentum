@@ -116,15 +116,19 @@ func plan(c *github.Client, owner, repo string, snap *Snapshot, mode Mode) ([]st
 	if mode == ModeSettings {
 		return items, nil
 	}
-	if snap.Rulesets.ProtectMain.Existed {
-		items = append(items, "restore protect-main ruleset")
+	if hasUnavailable(snap, UnavailableRulesets) {
+		items = append(items, "skip rulesets (unavailable on this plan)")
 	} else {
-		items = append(items, "delete protect-main ruleset")
-	}
-	if snap.Rulesets.ProtectVersionTags.Existed {
-		items = append(items, "restore protect-version-tags ruleset")
-	} else {
-		items = append(items, "delete protect-version-tags ruleset")
+		if snap.Rulesets.ProtectMain.Existed {
+			items = append(items, "restore protect-main ruleset")
+		} else {
+			items = append(items, "delete protect-main ruleset")
+		}
+		if snap.Rulesets.ProtectVersionTags.Existed {
+			items = append(items, "restore protect-version-tags ruleset")
+		} else {
+			items = append(items, "delete protect-version-tags ruleset")
+		}
 	}
 	for _, label := range snap.Labels {
 		action := "restore label "
@@ -134,6 +138,16 @@ func plan(c *github.Client, owner, repo string, snap *Snapshot, mode Mode) ([]st
 		items = append(items, action+label.Name)
 	}
 	return items, nil
+}
+
+// hasUnavailable reports whether the snapshot records a feature as unavailable.
+func hasUnavailable(snap *Snapshot, feature string) bool {
+	for _, f := range snap.Unavailable {
+		if f == feature {
+			return true
+		}
+	}
+	return false
 }
 
 // execute applies the revert for the given mode.
@@ -168,35 +182,59 @@ func execute(c *github.Client, owner, repo string, snap *Snapshot, mode Mode, st
 		_, _ = fmt.Fprintln(stdout, "\n  ✓ Done — files + settings reverted")
 		return nil
 	}
-	if snap.Rulesets.ProtectMain.Existed {
-		id, err := c.RulesetIDForUpdate(owner, repo, "protect-main")
-		if err != nil {
-			return err
-		}
-		if err := c.UpdateRuleset(owner, repo, id, snap.Rulesets.ProtectMain.Body); err != nil {
-			return err
-		}
-		_, _ = fmt.Fprintln(stdout, "  ✓ restored protect-main ruleset")
+	if hasUnavailable(snap, UnavailableRulesets) {
+		_, _ = fmt.Fprintln(stdout, "  ⚠ skipping rulesets (unavailable on this plan)")
 	} else {
-		if err := c.DeleteRuleset(owner, repo, "protect-main"); err != nil {
-			return err
+		if snap.Rulesets.ProtectMain.Existed {
+			id, err := c.RulesetIDForUpdate(owner, repo, "protect-main")
+			if err != nil {
+				if !snap.Rulesets.ProtectMain.Existed && github.IsBranchProtectionUnavailable(err) {
+					_, _ = fmt.Fprintln(stdout, "  ⚠ skipping protect-main ruleset delete (unavailable on this plan)")
+				} else {
+					return err
+				}
+			} else {
+				if err := c.UpdateRuleset(owner, repo, id, snap.Rulesets.ProtectMain.Body); err != nil {
+					return err
+				}
+				_, _ = fmt.Fprintln(stdout, "  ✓ restored protect-main ruleset")
+			}
+		} else {
+			if err := c.DeleteRuleset(owner, repo, "protect-main"); err != nil {
+				if github.IsBranchProtectionUnavailable(err) {
+					_, _ = fmt.Fprintln(stdout, "  ⚠ skipping protect-main ruleset delete (unavailable on this plan)")
+				} else {
+					return err
+				}
+			} else {
+				_, _ = fmt.Fprintln(stdout, "  ✓ deleted protect-main ruleset")
+			}
 		}
-		_, _ = fmt.Fprintln(stdout, "  ✓ deleted protect-main ruleset")
-	}
-	if snap.Rulesets.ProtectVersionTags.Existed {
-		id, err := c.RulesetIDForUpdate(owner, repo, "protect-version-tags")
-		if err != nil {
-			return err
+		if snap.Rulesets.ProtectVersionTags.Existed {
+			id, err := c.RulesetIDForUpdate(owner, repo, "protect-version-tags")
+			if err != nil {
+				if !snap.Rulesets.ProtectVersionTags.Existed && github.IsBranchProtectionUnavailable(err) {
+					_, _ = fmt.Fprintln(stdout, "  ⚠ skipping protect-version-tags ruleset delete (unavailable on this plan)")
+				} else {
+					return err
+				}
+			} else {
+				if err := c.UpdateRuleset(owner, repo, id, snap.Rulesets.ProtectVersionTags.Body); err != nil {
+					return err
+				}
+				_, _ = fmt.Fprintln(stdout, "  ✓ restored protect-version-tags ruleset")
+			}
+		} else {
+			if err := c.DeleteRuleset(owner, repo, "protect-version-tags"); err != nil {
+				if github.IsBranchProtectionUnavailable(err) {
+					_, _ = fmt.Fprintln(stdout, "  ⚠ skipping protect-version-tags ruleset delete (unavailable on this plan)")
+				} else {
+					return err
+				}
+			} else {
+				_, _ = fmt.Fprintln(stdout, "  ✓ deleted protect-version-tags ruleset")
+			}
 		}
-		if err := c.UpdateRuleset(owner, repo, id, snap.Rulesets.ProtectVersionTags.Body); err != nil {
-			return err
-		}
-		_, _ = fmt.Fprintln(stdout, "  ✓ restored protect-version-tags ruleset")
-	} else {
-		if err := c.DeleteRuleset(owner, repo, "protect-version-tags"); err != nil {
-			return err
-		}
-		_, _ = fmt.Fprintln(stdout, "  ✓ deleted protect-version-tags ruleset")
 	}
 	if err := restoreLabels(c, owner, repo, snap.Labels, stdout); err != nil {
 		return err
