@@ -602,12 +602,15 @@ func securityItem(c *github.Client, info *github.Repo, owner, repo, visibility s
 		// Fail closed: a status-check error aborts the plan instead of
 		// silently planning an update (a false "would update" once made
 		// this repo's dry run lie about already-enabled security).
-		missing, err := SecurityMissing(c, *info, owner, repo, secOpts)
+		missing, skipped, err := SecurityMissing(c, *info, owner, repo, secOpts)
 		if err != nil {
 			return wizard.Item{}, err
 		}
 		if len(missing) == 0 {
 			action = wizard.ActionSkip
+			if len(skipped) > 0 {
+				detail = "skipped (unavailable on this plan): " + strings.Join(skipped, ", ")
+			}
 		} else {
 			action = wizard.ActionUpdate
 			detail = "off: " + strings.Join(missing, ", ")
@@ -627,19 +630,19 @@ func securityItem(c *github.Client, info *github.Repo, owner, repo, visibility s
 // The CodeQL check accepts EITHER default setup or a codeql workflow in
 // .github/workflows — an advanced-workflow repo must not be flagged.
 // Exported so audit can judge the same posture apply would enforce.
-func SecurityMissing(c *github.Client, info github.Repo, owner, repo string, opts github.SecurityOptions) ([]string, error) {
-	var missing []string
-
+// When a feature is unavailable on this plan (plan-gated 403), it is recorded
+// in skipped and not added to missing; callers surface it as a SKIP row.
+func SecurityMissing(c *github.Client, info github.Repo, owner, repo string, opts github.SecurityOptions) (missing []string, skipped []string, err error) {
 	alertsEnabled, err := c.DependabotAlertsEnabled(owner, repo)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !alertsEnabled {
 		missing = append(missing, "dependabot alerts")
 	}
 	fixesEnabled, err := c.AutomatedSecurityFixesEnabled(owner, repo)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !fixesEnabled {
 		missing = append(missing, "automated security fixes")
@@ -655,21 +658,24 @@ func SecurityMissing(c *github.Client, info github.Repo, owner, repo string, opt
 	if github.IsPublicVisibility(opts.Visibility) && !opts.AdvancedCodeQL {
 		defaultSetup, err := c.DefaultCodeQLSetupEnabled(owner, repo)
 		if err != nil {
-			return nil, err
-		}
-		if !defaultSetup {
+			if github.IsSecurityFeatureUnavailable(err) {
+				skipped = append(skipped, "codeql")
+			} else {
+				return nil, nil, err
+			}
+		} else if !defaultSetup {
 			// An advanced CodeQL workflow also counts — CodeQL analysis
 			// exists even though default setup is not configured.
 			codeqlWorkflow, err := c.AnyFileExists(owner, repo, github.CodeQLWorkflowVariants)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if !codeqlWorkflow {
 				missing = append(missing, "codeql")
 			}
 		}
 	}
-	return missing, nil
+	return missing, skipped, nil
 }
 
 // branchProtectionItem returns the correct Item for branch protection based on current state:
@@ -1003,6 +1009,19 @@ func applyItems(c *github.Client, owner, repo, branch string, items []wizard.Ite
 			}
 			_, _ = fmt.Fprintf(stdout, "  %-45s  ⚠ snapshot failed (%v) — continuing without it\n", "snapshot", err)
 		} else {
+			// Print a warning for each feature unavailable on this plan.
+			for _, feat := range snap.Unavailable {
+				var desc string
+				switch feat {
+				case revert.UnavailableCodeScanning:
+					desc = "code scanning unavailable on this plan"
+				case revert.UnavailableRulesets:
+					desc = "rulesets unavailable on this plan"
+				default:
+					desc = feat + " unavailable on this plan"
+				}
+				_, _ = fmt.Fprintf(stdout, "  %-45s  ⚠ %s — skipped\n", "snapshot", desc)
+			}
 			snapBytes, err := snap.Encode()
 			if err != nil {
 				return fmt.Errorf("encode snapshot: %w", err)

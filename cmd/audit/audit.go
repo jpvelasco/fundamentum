@@ -212,7 +212,7 @@ func runWithClient(client *github.Client, owner, repo string, stdout io.Writer) 
 		AdvancedCodeQL: advancedCodeQL,
 		PaidFeatures:   globals.AdvancedSecurity || github.IsPublicVisibility(info.Visibility),
 	}
-	missing, err := apply.SecurityMissing(client, info, owner, repo, secOpts)
+	missing, skipped, err := apply.SecurityMissing(client, info, owner, repo, secOpts)
 	if err != nil {
 		return fmt.Errorf("check security: %w", err)
 	}
@@ -233,7 +233,7 @@ func runWithClient(client *github.Client, owner, repo string, stdout io.Writer) 
 		jobTimeoutsCheck(liveWorkflows, selector),
 		tagCheck(tagPlan, protectionUnavailable, selector),
 		boolCheck("auto-delete branches", info.DeleteBranchOnMerge, "delete_branch_on_merge is false", steps.Settings, selector),
-		securityCheck(missing, selector),
+		securityCheck(missing, skipped, selector),
 	}
 	required, detail, err := apply.InspectPIIRule(branchPlan, rollout)
 	if err != nil {
@@ -455,14 +455,18 @@ func boolCheck(name string, pass bool, failDetail, step string, selector steps.S
 // Dependabot alerts + security updates (FAIL — always-on core), and secret
 // scanning / push protection / CodeQL where the visibility or GHAS opt-in
 // offers them (WARN — optional drift). Private repos without GHAS SKIP the
-// paid rows via the same rule apply plans with.
-func securityCheck(missing []string, selector steps.Selector) check {
+// paid rows via the same rule apply plans with. Features unavailable on this
+// plan (plan-gated 403) are recorded in skipped and never fail.
+func securityCheck(missing []string, skipped []string, selector steps.Selector) check {
 	name := "security"
 	if c, ok := stepSkipped(steps.Security, selector); ok {
 		c.Name = name
 		return c
 	}
 	if len(missing) == 0 {
+		if len(skipped) > 0 {
+			return check{Name: name, Status: statusSkip, Detail: "skipped (unavailable on this plan): " + strings.Join(skipped, ", ")}
+		}
 		return check{Name: name, Status: statusPass}
 	}
 	core := false

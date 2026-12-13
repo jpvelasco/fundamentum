@@ -493,21 +493,24 @@ func TestTagCheck(t *testing.T) {
 
 func TestSecurityCheck(t *testing.T) {
 	selector := steps.New(nil, nil)
-	if got := securityCheck(nil, selector); got.Status != statusPass {
+	if got := securityCheck(nil, nil, selector); got.Status != statusPass {
 		t.Errorf("nothing missing = %+v, want PASS", got)
 	}
-	if got := securityCheck([]string{"dependabot alerts"}, selector); got.Status != statusFail {
+	if got := securityCheck([]string{"dependabot alerts"}, nil, selector); got.Status != statusFail {
 		t.Errorf("alerts off = %+v, want FAIL", got)
 	}
-	if got := securityCheck([]string{"automated security fixes"}, selector); got.Status != statusFail {
+	if got := securityCheck([]string{"automated security fixes"}, nil, selector); got.Status != statusFail {
 		t.Errorf("security fixes off = %+v, want FAIL", got)
 	}
-	if got := securityCheck([]string{"secret scanning", "push protection"}, selector); got.Status != statusWarn {
+	if got := securityCheck([]string{"secret scanning", "push protection"}, nil, selector); got.Status != statusWarn {
 		t.Errorf("optional off = %+v, want WARN", got)
 	}
 	skipSel := steps.New([]string{"security"}, nil)
-	if got := securityCheck([]string{"dependabot alerts"}, skipSel); got.Status != statusSkip {
+	if got := securityCheck([]string{"dependabot alerts"}, nil, skipSel); got.Status != statusSkip {
 		t.Errorf("opted out = %+v, want SKIP", got)
+	}
+	if got := securityCheck(nil, []string{"codeql"}, selector); got.Status != statusSkip {
+		t.Errorf("skipped (plan-gated) = %+v, want SKIP", got)
 	}
 }
 
