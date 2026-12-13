@@ -148,6 +148,125 @@ func TestRevert_Execute_SkipUnavailableRulesets(t *testing.T) {
 	}
 }
 
+// TestRevert_Execute_RestoreExistingRuleset tests that execute restores a
+// ruleset that existed before apply (Existed=true path).
+func TestRevert_Execute_RestoreExistingRuleset(t *testing.T) {
+	var updated int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/rulesets") {
+			if r.Method == http.MethodGet {
+				// List rulesets — report protect-main existing
+				_, _ = w.Write([]byte(`[{"id":1,"name":"protect-main","target":"branch","enforcement":"active","conditions":{},"rules":[]},{"id":2,"name":"protect-version-tags","target":"tag","enforcement":"active","conditions":{},"rules":[]}]`))
+				return
+			}
+			if r.Method == http.MethodPut {
+				updated++
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{}`))
+				return
+			}
+		}
+		if r.Method == "DELETE" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	c := github.NewClient("token", false).WithBaseURL(srv.URL)
+	snap := &Snapshot{
+		Version: 1,
+		Owner:   "owner",
+		Repo:    "repo",
+		Branch:  "main",
+		Rulesets: RulesetsState{
+			ProtectMain:        RulesetState{Existed: true, Body: map[string]any{"name": "protect-main", "target": "branch"}},
+			ProtectVersionTags: RulesetState{Existed: true, Body: map[string]any{"name": "protect-version-tags", "target": "tag"}},
+		},
+		Security: SecurityState{
+			DependabotAlerts: true,
+			AutomatedFixes:   true,
+		},
+		Settings: SettingsState{
+			DeleteBranchOnMerge: false,
+		},
+	}
+
+	var out strings.Builder
+	err := execute(c, "owner", "repo", snap, ModeFull, &out)
+	if err != nil {
+		t.Fatalf("execute returned error: %v", err)
+	}
+
+	if updated != 2 {
+		t.Errorf("ruleset updates = %d, want 2 (both rulesets restored)", updated)
+	}
+	output := out.String()
+	if !strings.Contains(output, "restored protect-main ruleset") {
+		t.Errorf("output missing 'restored protect-main ruleset': %s", output)
+	}
+	if !strings.Contains(output, "restored protect-version-tags ruleset") {
+		t.Errorf("output missing 'restored protect-version-tags ruleset': %s", output)
+	}
+}
+
+// TestRevert_Execute_RestoreExistingRuleset_PlanGated tests that a plan-gated
+// 403 while restoring a ruleset recorded as existing stays fatal.
+func TestRevert_Execute_RestoreExistingRuleset_PlanGated(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/rulesets") {
+			if r.Method == http.MethodGet {
+				// List rulesets succeeds
+				_, _ = w.Write([]byte(`[{"id":1,"name":"protect-main","target":"branch","enforcement":"active","conditions":{},"rules":[]},{"id":2,"name":"protect-version-tags","target":"tag","enforcement":"active","conditions":{},"rules":[]}]`))
+				return
+			}
+			if r.Method == http.MethodPut {
+				// Update gets a plan-gated 403
+				w.WriteHeader(http.StatusForbidden)
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]string{
+					"message": "Upgrade to GitHub Pro or make this repository public to enable this feature.",
+				})
+				return
+			}
+		}
+		if r.Method == "DELETE" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	c := github.NewClient("token", false).WithBaseURL(srv.URL)
+	snap := &Snapshot{
+		Version: 1,
+		Owner:   "owner",
+		Repo:    "repo",
+		Branch:  "main",
+		Rulesets: RulesetsState{
+			ProtectMain:        RulesetState{Existed: true, Body: map[string]any{"name": "protect-main", "target": "branch"}},
+			ProtectVersionTags: RulesetState{Existed: true, Body: map[string]any{"name": "protect-version-tags", "target": "tag"}},
+		},
+		Security: SecurityState{
+			DependabotAlerts: true,
+			AutomatedFixes:   true,
+		},
+		Settings: SettingsState{
+			DeleteBranchOnMerge: false,
+		},
+	}
+
+	var out strings.Builder
+	err := execute(c, "owner", "repo", snap, ModeFull, &out)
+	if err == nil {
+		t.Fatal("execute should fail on plan-gated 403 for existing ruleset restore")
+	}
+}
+
 // TestRevert_Execute_DeleteRuleset_PlanGated tests that execute skips deletion
 // when the ruleset doesn't exist and the API returns a plan-gated 403.
 func TestRevert_Execute_DeleteRuleset_PlanGated(t *testing.T) {
