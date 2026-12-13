@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-13
+
+### Fixed
+
+- `apply` tolerates plan-gated 403 responses from code scanning and rulesets on private
+  repos without GitHub Advanced Security. The snapshot now records unavailable features
+  instead of aborting, `revert` skips ruleset steps for such repos, and `SecurityMissing`
+  reports a skipped code-scanning probe instead of failing. Token-scope and rate-limit 403s
+  remain fatal (#386).
+
 ## [0.10.1] - 2026-12-12
 
 ### Fixed
@@ -602,7 +612,8 @@ defaults for public repos, and CI hardening across coverage and fork handling.
 
 - **README badge suite.** CI, release, Go version, npm version/downloads, Codecov, and Codacy coverage/grade badges (Go Report Card excluded — service retired).
 
-[Unreleased]: https://github.com/jpvelasco/fundamentum/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/jpvelasco/fundamentum/compare/v0.10.2...HEAD
+[0.10.2]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.10.2
 [0.10.1]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.10.1
 [0.10.0]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.10.0
 [0.9.1]: https://github.com/jpvelasco/fundamentum/releases/tag/v0.9.1
