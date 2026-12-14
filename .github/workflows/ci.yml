@@ -124,7 +124,7 @@ jobs:
       # Codecov's PyPI dependencies provide macOS wheels for Python 3.13.
       - name: Set up Python for Codecov on macOS
         if: runner.os == 'macOS' && github.event_name == 'pull_request' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '3.13'
       # Public PR reports use no upload secret or OIDC permission. Skip fork
@@ -184,7 +184,7 @@ jobs:
           name: coverage-${{ matrix.os }}
       - name: Set up Python for Codecov on macOS
         if: runner.os == 'macOS'
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '3.13'
       # Upload per-OS coverage so Codecov merges all legs. A Linux-only report
