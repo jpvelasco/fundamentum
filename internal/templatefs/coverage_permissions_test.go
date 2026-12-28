@@ -21,9 +21,14 @@ func TestCoverageUploadTrustBoundaries(t *testing.T) {
 	for _, tc := range []struct {
 		name, branch string
 		content      []byte
+		// codacySchedule reports whether the Codacy coverage chain also accepts
+		// the weekly scheduled run: the live ci.yml carries the schedule safety
+		// net for bot auto-merges that fire no push workflow (#394); the shipped
+		// template stays on push/dispatch until that product change is decided.
+		codacySchedule bool
 	}{
-		{"live", "main", live},
-		{"template", "{{.DefaultBranch}}", template},
+		{"live", "main", live, true},
+		{"template", "{{.DefaultBranch}}", template, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var workflow struct {
@@ -62,6 +67,10 @@ func TestCoverageUploadTrustBoundaries(t *testing.T) {
 				}
 			}
 			trustedRun := "github.ref == 'refs/heads/" + tc.branch + "' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')"
+			codacyRun := trustedRun
+			if tc.codacySchedule {
+				codacyRun = "github.ref == 'refs/heads/" + tc.branch + "' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')"
+			}
 			var artifactGuard string
 			uploads := 0
 			for _, step := range testJob.Steps {
@@ -97,12 +106,17 @@ func TestCoverageUploadTrustBoundaries(t *testing.T) {
 			if uploads != 1 {
 				t.Errorf("expected one tokenless PR coverage upload, got %d", uploads)
 			}
-			if artifactGuard != trustedRun {
-				t.Errorf("coverage artifact guard = %q, want %q", artifactGuard, trustedRun)
+			// The artifact feeds both uploaders, so it must run whenever either
+			// does; the Codecov job alone stays on the push/dispatch boundary.
+			if artifactGuard != codacyRun {
+				t.Errorf("coverage artifact guard = %q, want %q", artifactGuard, codacyRun)
 			}
-			for _, job := range []string{"coverage-upload", "codacy-upload"} {
-				if got := workflow.Jobs[job].If; got != trustedRun {
-					t.Errorf("%s guard = %q, want %q", job, got, trustedRun)
+			for job, want := range map[string]string{
+				"coverage-upload": trustedRun,
+				"codacy-upload":   codacyRun,
+			} {
+				if got := workflow.Jobs[job].If; got != want {
+					t.Errorf("%s guard = %q, want %q", job, got, want)
 				}
 			}
 			if workflow.Jobs["coverage-upload"].Permissions["id-token"] != "write" {

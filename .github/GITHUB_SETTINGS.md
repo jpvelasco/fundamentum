@@ -199,8 +199,10 @@ provides coverage through the `codacy-upload` job in
    name it `codacy`, add a **deployment branch** rule limited to the default
    branch (`main`), and add the secret under **Environment secrets**. The
    `codacy-upload` CI job declares `environment: codacy` and runs only on the
-   default-branch push, so a repository-secret token would be reachable by any
-   job; the environment keeps it scoped to the trusted default branch.
+   default branch — push runs plus one weekly scheduled run (a safety net for
+   bot auto-merges that fire no push workflow) — so a repository-secret token
+   would be reachable by any job; the environment keeps it scoped to the
+   trusted default branch.
    Validate the upload in the "Test your integration" panel after the next CI
    default-branch run. Codacy receives no PR coverage reports; its PR checks
    cover static analysis. Codecov receives tokenless public-PR reports from
