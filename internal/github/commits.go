@@ -29,6 +29,10 @@ func (c *Client) CommitFiles(owner, repo, branch string, changes []FileChange) e
 	if err != nil {
 		return err
 	}
+	return c.commitFilesAtBase(owner, repo, branch, base, changes)
+}
+
+func (c *Client) commitFilesAtBase(owner, repo, branch, base string, changes []FileChange) error {
 	tree, err := c.commitTree(owner, repo, base)
 	if err != nil {
 		return err

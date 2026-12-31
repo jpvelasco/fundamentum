@@ -146,6 +146,13 @@ func (c *Client) UpdatePullRequest(owner, repo string, number int, meta PRMeta) 
 // scope-refused write is classified ErrWorkflowLocked and skipped with a
 // warning instead of failing the whole PR.
 func (c *Client) ApplyViaPR(owner, repo, defaultBranch string, changes []FileChange, meta PRMeta, stdout io.Writer) (int, bool, error) {
+	return c.ApplyViaPRWithPreparation(owner, repo, defaultBranch, changes, meta, stdout, nil)
+}
+
+// ApplyViaPRWithPreparation prepares changes against an existing PR's immutable
+// head. The resulting commit uses that same head, so a concurrent update
+// cannot be silently overwritten.
+func (c *Client) ApplyViaPRWithPreparation(owner, repo, defaultBranch string, changes []FileChange, meta PRMeta, stdout io.Writer, prepare func(string, []FileChange) ([]FileChange, error)) (int, bool, error) {
 	if len(changes) == 0 {
 		return 0, false, nil
 	}
@@ -158,6 +165,17 @@ func (c *Client) ApplyViaPR(owner, repo, defaultBranch string, changes []FileCha
 	// branch is not ours to rewrite.
 	if existing > 0 && base != defaultBranch {
 		return 0, false, fmt.Errorf("open PR #%d from %s targets %q, not %q — close it or rename its branch, then re-run", existing, branch, base, defaultBranch)
+	}
+	var preparedBase string
+	if existing > 0 && prepare != nil {
+		preparedBase, err = c.refHead(owner, repo, branch)
+		if err != nil {
+			return 0, false, err
+		}
+		changes, err = prepare(preparedBase, changes)
+		if err != nil {
+			return 0, false, err
+		}
 	}
 	if existing == 0 {
 		// A leftover branch from a merged or closed PR would 422 the create.
@@ -185,7 +203,13 @@ func (c *Client) ApplyViaPR(owner, repo, defaultBranch string, changes []FileCha
 
 	wrote := 0
 	if len(batch) > 0 {
-		if err := c.CommitFiles(owner, repo, branch, batch); err != nil {
+		var err error
+		if preparedBase != "" {
+			err = c.commitFilesAtBase(owner, repo, branch, preparedBase, batch)
+		} else {
+			err = c.CommitFiles(owner, repo, branch, batch)
+		}
+		if err != nil {
 			cleanup()
 			return 0, false, fmt.Errorf("commit %d files: %w", len(batch), err)
 		}

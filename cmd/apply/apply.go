@@ -1090,7 +1090,16 @@ func applyItems(c *github.Client, owner, repo, branch string, items []wizard.Ite
 // the open one when a previous run already created it.
 func applyFilesViaPR(c *github.Client, owner, repo, branch string, changes []github.FileChange, stdout io.Writer) error {
 	_, _ = fmt.Fprintf(stdout, "\n  Creating PR with %d file changes...\n", len(changes))
-	prNum, updated, err := c.ApplyViaPR(owner, repo, branch, changes, prMeta(changes), stdout)
+	var prepare func(string, []github.FileChange) ([]github.FileChange, error)
+	for _, change := range changes {
+		if change.Path == revert.BaselinePath {
+			prepare = func(head string, changes []github.FileChange) ([]github.FileChange, error) {
+				return preservePendingSnapshot(c, owner, repo, branch, head, changes)
+			}
+			break
+		}
+	}
+	prNum, updated, err := c.ApplyViaPRWithPreparation(owner, repo, branch, changes, prMeta(changes), stdout, prepare)
 	if err != nil {
 		return fmt.Errorf("apply via PR: %w", err)
 	}
