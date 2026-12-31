@@ -366,6 +366,37 @@ func TestRunWithClient_PresetPrivateSkipsGHAS(t *testing.T) {
 	}
 }
 
+func TestRunWithClient_StrictPresetRespectsExplicitSecurityOff(t *testing.T) {
+	t.Cleanup(func() {
+		globals.Preset = ""
+		globals.AdvancedSecurity = false
+		globals.Strict = false
+		globals.DryRun = false
+		globals.ResetExplicit()
+	})
+	globals.Preset = "strict"
+	globals.AdvancedSecurity = false
+	globals.DryRun = true
+	globals.NoteExplicit("advanced-security")
+	inner := newRunFlowServer()
+	defer inner.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/repos/owner/repo" {
+			_, _ = w.Write([]byte(`{"visibility":"private","default_branch":"main","owner":{"type":"User"}}`))
+			return
+		}
+		inner.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	var out strings.Builder
+	if err := runWithClient(newTestClient(srv), "owner", "repo", strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "secret scanning") || strings.Contains(out.String(), "Enable GitHub Advanced Security") {
+		t.Fatalf("explicit opt-out must not plan or prompt for paid security:\n%s", out.String())
+	}
+}
+
 func TestRunWithClient_PrivatePromptsAdvancedSecurity(t *testing.T) {
 	t.Cleanup(func() { globals.AdvancedSecurity = false })
 	inner := newRunFlowServer()
