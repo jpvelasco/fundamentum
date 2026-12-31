@@ -3,6 +3,7 @@ package piiscan
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -107,5 +108,44 @@ func TestNewCmdRunsScan(t *testing.T) {
 	cmd.SetArgs([]string{"a.txt"})
 	if err := cmd.Execute(); err != nil || !strings.Contains(out.String(), "1 file(s) clean") {
 		t.Errorf("Execute = %v, %q", err, out.String())
+	}
+}
+
+func TestManifestScansStagedBlobsAndPolicy(t *testing.T) {
+	t.Chdir(t.TempDir())
+	sha1, sha2 := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	manifest := "100644 blob " + sha1 + "\tfile.txt\x00" +
+		"100644 blob " + sha2 + "\t.github/pii-allowlist.txt\x00"
+	batch := fmt.Sprintf("%s blob %d\n%s\n%s blob %d\n%s\n", sha1, len(id()), id(), sha2, len("# reviewed\n"), "# reviewed\n")
+	tree(t, map[string]string{
+		"manifest": manifest, "batch": batch,
+		"file.txt":                  "clean working copy",
+		".github/pii-allowlist.txt": id() + "\n",
+	})
+	cmd := NewCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--manifest", "manifest", "--batch", "batch"})
+	if err := cmd.Execute(); !errors.Is(err, ErrFindings) || !strings.Contains(out.String(), `"file.txt":1: account-id`) || strings.Contains(out.String(), id()) {
+		t.Fatalf("staged finding not reported safely: %v, %q", err, out.String())
+	}
+}
+
+func TestManifestRequiresCompleteInputs(t *testing.T) {
+	t.Chdir(t.TempDir())
+	tree(t, map[string]string{"manifest": "invalid\x00", "batch": ""})
+	for _, args := range [][]string{
+		{"--manifest=", "--batch="},
+		{"--manifest", "manifest"},
+		{"--manifest", "manifest", "--batch", "batch", "file.txt"},
+		{"--manifest", "manifest", "--batch", "batch"},
+		{"--manifest", "missing", "--batch", "batch"},
+	} {
+		cmd := NewCmd()
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err == nil {
+			t.Fatalf("expected failure for %v", args)
+		}
 	}
 }

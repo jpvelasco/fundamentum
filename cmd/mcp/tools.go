@@ -55,11 +55,6 @@ func (t *toolSet) list() []toolDef {
 			Description: "Compare OWNER/REPO against the fundamentum baseline and return the PASS/FAIL/WARN/SKIP report. Never changes repository or installation settings; configured app-key audits mint a short-lived metadata-only token for inspection.",
 			InputSchema: ownerRepoSchema("GitHub repository as OWNER/REPO"),
 		},
-		{
-			Name:        "apply",
-			Description: "Harden OWNER/REPO for real (writes files, settings, branch protection, security features, priority labels). This is MUTATING — always run plan first and only call apply when the operator confirmed the plan. Runs with the solo defaults and prompts disabled.",
-			InputSchema: ownerRepoSchema("GitHub repository as OWNER/REPO"),
-		},
 	}
 }
 
@@ -70,6 +65,9 @@ type args struct {
 
 // run dispatches one tools/call by name.
 func (t *toolSet) run(name string, raw json.RawMessage) (string, error) {
+	if name != "plan" && name != "audit" {
+		return "", fmt.Errorf("unknown tool %q", name)
+	}
 	var a args
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return "", fmt.Errorf("invalid arguments: %w", err)
@@ -92,8 +90,6 @@ func (t *toolSet) run(name string, raw json.RawMessage) (string, error) {
 		return t.plan(client, owner, repo)
 	case "audit":
 		return t.audit(client, owner, repo)
-	case "apply":
-		return t.apply(client, owner, repo)
 	default:
 		return "", fmt.Errorf("unknown tool %q", name)
 	}
@@ -125,18 +121,6 @@ func (t *toolSet) audit(client *github.Client, owner, repo string) (string, erro
 	var out strings.Builder
 	if err := audit.RunWithClientForMCP(client, owner, repo, &out); err != nil {
 		return out.String(), err
-	}
-	return out.String(), nil
-}
-
-// apply runs the mutating harden. Solo defaults + prompts off so an agent
-// run never blocks on stdin.
-func (t *toolSet) apply(client *github.Client, owner, repo string) (string, error) {
-	globals.DryRun = false
-	globals.Preset = globals.PresetOSS
-	var out strings.Builder
-	if err := apply.RunWithClientForMCP(client, owner, repo, &out); err != nil {
-		return "", err
 	}
 	return out.String(), nil
 }

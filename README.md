@@ -88,7 +88,24 @@ fundamentum apply OWNER/REPO --pr
 fundamentum apply OWNER/REPO --only protect-main
 ```
 
-To run the same gate locally (same scanner, exemptions, and allowlist as the CI check), run `fundamentum pii-scan [PATH...]` from the repo root (default: the whole tree, skipping `.git`). As a pre-commit hook: `git diff --cached --name-only -z --diff-filter=ACMR | xargs -0 -r fundamentum pii-scan` (`-r` stops GNU xargs from scanning the whole tree when nothing is staged; modern BSD xargs ignores it). It is offline, reads the working tree, prints `file:line` and shape only, and exits non-zero on findings.
+To scan the working tree locally, run `fundamentum pii-scan [PATH...]` from the repo root (default: the whole tree, skipping `.git`). It is offline, prints `file:line` and shape only, and exits non-zero on findings. Path scans read the working tree and must not be used as a pre-commit gate for partially staged files.
+
+For a pre-commit hook, this Bash script scans the complete staged tree, including its staged allowlist and symlink blobs. It fails if the index cannot be written as a tree (for example, because of unresolved conflicts).
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+tmp="$(mktemp -d)"
+trap 'rm -f -- "$tmp/manifest" "$tmp/objects" "$tmp/batch"; rmdir -- "$tmp"' EXIT
+tree="$(git write-tree)"
+git ls-tree -r -z --full-tree "$tree" > "$tmp/manifest"
+git ls-tree -r -z --format='%(objecttype) %(objectname)' "$tree" |
+  while IFS=' ' read -r -d '' type sha; do
+    if [ "$type" = blob ]; then printf '%s\n' "$sha"; fi
+  done > "$tmp/objects"
+git cat-file --batch < "$tmp/objects" > "$tmp/batch"
+fundamentum pii-scan --manifest "$tmp/manifest" --batch "$tmp/batch"
+```
 
 Bootstrap uses the GitHub API to scan one pinned default-branch commit. It creates no remote changes, refuses to overwrite local output, and supports `--dry-run` without creating directories. Its local output is deliberately unreviewed. A valid allowlist committed on the default branch signals operator review; the tool cannot prove a human reviewed it.
 
@@ -195,7 +212,7 @@ The app ID and RSA PEM key identify **that app**, and GitHub supplies its instal
 
 **PASS covers only the named apps. Other apps are not inventoried.** A supplied installation token always produces WARN: it may be narrower than its installation, and it cannot prove app identity or granular installation grants. Unreadable or incomplete evidence also warns. No expected apps or no credentials produces SKIP. WARN fails only with `--strict`; confirmed policy failures always fail the audit.
 
-Keys, tokens, credential paths, and environment-variable references are never exported in a baseline. `export --from baseline.json` preserves policy with explicit flag overrides. Apply, init, and MCP plan/apply do not consume these credentials; MCP audit uses the server's startup flags and environment, without secret tool arguments. `--skip app-audit` excludes the check.
+Keys, tokens, credential paths, and environment-variable references are never exported in a baseline. `export --from baseline.json` preserves policy with explicit flag overrides. Apply, init, and MCP plan do not consume these credentials; MCP audit uses the server's startup flags and environment, without secret tool arguments. `--skip app-audit` excludes the check.
 
 See GitHub's [installation APIs](https://docs.github.com/en/rest/apps/apps#get-a-repository-installation-for-the-authenticated-app) and [installation token scope documentation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app). These endpoints do not provide a general inventory of unknown apps on a personal repository.
 
@@ -309,11 +326,13 @@ Files/settings modes leave labels alone. Full revert deletes labels recorded as 
 
 ## Agent use (`fundamentum mcp`)
 
-`fundamentum mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio so a coding agent can drive the same commands locally. It exposes three tools:
+`fundamentum mcp` runs a read-only [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. It exposes two tools:
 
 - `plan` — dry-run a harden and return the plan table (never changes anything).
 - `audit` — compare a repo to the baseline without changing repository or installation settings. A configured app-key audit mints a short-lived metadata-only inspection token.
-- `apply` — harden for real (solo defaults, prompts disabled). **Mutating** — run `plan` first and only call `apply` once the operator has confirmed the plan.
+
+The MCP `apply` tool is no longer available. Review the plan and run
+`fundamentum apply OWNER/REPO` interactively to make changes.
 
 Tokens come from the same places as the CLI (`GITHUB_TOKEN`, `--token`, `gh auth token`) and are never written to tool output.
 
