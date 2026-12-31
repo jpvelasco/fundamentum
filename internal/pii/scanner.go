@@ -362,24 +362,34 @@ func parseManifest(r io.Reader) ([]treeEntry, error) {
 	var entries []treeEntry
 	seen := map[string]bool{}
 	for _, record := range bytes.Split(data[:len(data)-1], []byte{0}) {
-		if len(record) == 0 {
-			return nil, fmt.Errorf("empty tracked-tree entry")
+		entry, blob, err := parseTreeRecord(record, seen)
+		if err != nil {
+			return nil, err
 		}
-		header, path, ok := strings.Cut(string(record), "\t")
-		fields := strings.Fields(header)
-		if !ok || path == "" || seen[path] || len(fields) != 3 || !objectRE.MatchString(fields[2]) {
-			return nil, fmt.Errorf("invalid tracked-tree manifest")
+		if blob {
+			entries = append(entries, entry)
 		}
-		seen[path] = true
-		if fields[0] == "160000" && fields[1] == "commit" {
-			continue // gitlinks reference another repository, not a tracked blob
-		}
-		if fields[1] != "blob" || fields[0] != "100644" && fields[0] != "100755" && fields[0] != "120000" {
-			return nil, fmt.Errorf("invalid tracked blob type")
-		}
-		entries = append(entries, treeEntry{path, fields[2]})
 	}
 	return entries, nil
+}
+
+func parseTreeRecord(record []byte, seen map[string]bool) (treeEntry, bool, error) {
+	if len(record) == 0 {
+		return treeEntry{}, false, fmt.Errorf("empty tracked-tree entry")
+	}
+	header, path, ok := strings.Cut(string(record), "\t")
+	fields := strings.Fields(header)
+	if !ok || path == "" || seen[path] || len(fields) != 3 || !objectRE.MatchString(fields[2]) {
+		return treeEntry{}, false, fmt.Errorf("invalid tracked-tree manifest")
+	}
+	seen[path] = true
+	if fields[0] == "160000" && fields[1] == "commit" {
+		return treeEntry{}, false, nil
+	}
+	if fields[1] != "blob" || fields[0] != "100644" && fields[0] != "100755" && fields[0] != "120000" {
+		return treeEntry{}, false, fmt.Errorf("invalid tracked blob type")
+	}
+	return treeEntry{path, fields[2]}, true, nil
 }
 
 func walkBatch(batch io.Reader, entries []treeEntry, visit func(string, []byte) error) error {
