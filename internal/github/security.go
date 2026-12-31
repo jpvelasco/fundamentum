@@ -93,6 +93,27 @@ func (c *Client) DefaultCodeQLSetupEnabled(owner, repo string) (bool, error) {
 	return result.State == "configured", nil
 }
 
+// RestoreCodeQLDefaultSetup reconciles default setup to its snapshot state.
+func (c *Client) RestoreCodeQLDefaultSetup(owner, repo string, enabled bool) error {
+	current, err := c.DefaultCodeQLSetupEnabled(owner, repo)
+	if err != nil {
+		return err
+	}
+	if current == enabled {
+		return nil
+	}
+	state := "not-configured"
+	if enabled {
+		state = "configured"
+	}
+	resp, err := c.patch(repoPath(owner, repo)+"/code-scanning/default-setup", map[string]any{"state": state})
+	if err != nil {
+		return fmt.Errorf("restore default CodeQL setup: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return expectStatus("restore default CodeQL setup", resp, http.StatusOK, http.StatusAccepted)
+}
+
 // EnableSecurity enables Dependabot alerts and security updates for every repo.
 // Secret scanning and push protection are free on public repos; on private or
 // internal repos they require GitHub Advanced Security and are skipped unless
