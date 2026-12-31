@@ -199,11 +199,12 @@ func TestPreservePendingSnapshotRejectsUnsafeState(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Query().Get("ref") == "head" && tt.pendingBody != "" {
+				switch {
+				case r.URL.Query().Get("ref") == "head" && tt.pendingBody != "":
 					_, _ = w.Write([]byte(tt.pendingBody))
-				} else if r.URL.Query().Get("ref") == "main" && tt.baseSHA != "" {
+				case r.URL.Query().Get("ref") == "main" && tt.baseSHA != "":
 					_ = json.NewEncoder(w).Encode(map[string]string{"encoding": "base64", "content": "e30=", "sha": tt.baseSHA})
-				} else {
+				default:
 					w.WriteHeader(http.StatusNotFound)
 				}
 
