@@ -10,12 +10,12 @@ import (
 	"github.com/jpvelasco/fundamentum/internal/github"
 )
 
-// When the repo is not reachable, plan falls back to the init dry-run plan
-// instead of erroring.
-func TestRun_PlanFallsBackToInitPlan(t *testing.T) {
+func TestRun_PlanNewRepoExplicit(t *testing.T) {
 	resetGlobals(t)
+	requests := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
+		requests++
+		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer srv.Close()
 	newClient = func(token string, verbose bool) *github.Client {
@@ -23,15 +23,50 @@ func TestRun_PlanFallsBackToInitPlan(t *testing.T) {
 	}
 	t.Cleanup(func() { newClient = github.NewClient })
 
-	out, err := (&toolSet{}).run("plan", json.RawMessage(`{"repo":"owner/repo"}`))
+	out, err := (&toolSet{}).run("plan", json.RawMessage(`{"repo":"owner/repo","new_repo":true}`))
 	if err != nil {
-		t.Fatalf("plan fallback error: %v", err)
+		t.Fatalf("new repo plan error: %v", err)
 	}
-	if !strings.Contains(out, "init dry-run plan") {
-		t.Errorf("plan fallback output missing init note:\n%s", out)
+	if !strings.Contains(out, "fundamentum apply owner/repo") || requests != 0 {
+		t.Fatalf("new repo plan = %q, API requests = %d", out, requests)
 	}
-	if !strings.Contains(out, "fundamentum apply owner/repo") {
-		t.Errorf("plan fallback output missing plan header:\n%s", out)
+}
+
+func TestRun_PlanReturnsRepositoryErrors(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			resetGlobals(t)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+			}))
+			defer srv.Close()
+			newClient = func(token string, verbose bool) *github.Client {
+				return github.NewClient(token, verbose).WithBaseURL(srv.URL)
+			}
+			out, err := (&toolSet{}).run("plan", json.RawMessage(`{"repo":"owner/repo"}`))
+			if err == nil || strings.Contains(out, "Dry run complete") {
+				t.Fatalf("plan = %q, %v; want repository error", out, err)
+			}
+		})
+	}
+}
+
+func TestRun_PlanReturnsLaterPlanningError(t *testing.T) {
+	resetGlobals(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repos/owner/repo" {
+			_, _ = w.Write([]byte(`{"visibility":"private","default_branch":"main"}`))
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	newClient = func(token string, verbose bool) *github.Client {
+		return github.NewClient(token, verbose).WithBaseURL(srv.URL)
+	}
+	out, err := (&toolSet{}).run("plan", json.RawMessage(`{"repo":"owner/repo"}`))
+	if err == nil || strings.Contains(out, "Dry run complete") {
+		t.Fatalf("plan = %q, %v; want later planning error", out, err)
 	}
 }
 

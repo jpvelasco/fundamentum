@@ -42,13 +42,24 @@ func ownerRepoSchema(description string) any {
 	}
 }
 
+func planSchema() any {
+	return map[string]any{
+		"type":     "object",
+		"required": []string{"repo"},
+		"properties": map[string]any{
+			"repo":     map[string]any{"type": "string", "description": "GitHub repository as OWNER/REPO"},
+			"new_repo": map[string]any{"type": "boolean", "description": "Explicitly plan a new private repository without probing GitHub"},
+		},
+	}
+}
+
 // list returns the tool catalog for tools/list.
 func (t *toolSet) list() []toolDef {
 	return []toolDef{
 		{
 			Name:        "plan",
-			Description: "Dry-run a fundamentum harden of OWNER/REPO and return the plan table. Never changes anything. When the repo does not exist yet, returns the init dry-run plan (visibility comes from --private).",
-			InputSchema: ownerRepoSchema("GitHub repository as OWNER/REPO"),
+			Description: "Dry-run a fundamentum harden of OWNER/REPO and return the plan table. Never changes anything. Set new_repo to true to plan a new private repository.",
+			InputSchema: planSchema(),
 		},
 		{
 			Name:        "audit",
@@ -60,7 +71,8 @@ func (t *toolSet) list() []toolDef {
 
 // args is the parsed arguments for every tool.
 type args struct {
-	Repo string `json:"repo"`
+	Repo    string `json:"repo"`
+	NewRepo bool   `json:"new_repo"`
 }
 
 // run dispatches one tools/call by name.
@@ -71,6 +83,9 @@ func (t *toolSet) run(name string, raw json.RawMessage) (string, error) {
 	var a args
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return "", fmt.Errorf("invalid arguments: %w", err)
+	}
+	if name != "plan" && a.NewRepo {
+		return "", fmt.Errorf("new_repo is only supported by plan")
 	}
 	owner, repo, err := util.ParseOwnerRepo(a.Repo)
 	if err != nil {
@@ -87,7 +102,7 @@ func (t *toolSet) run(name string, raw json.RawMessage) (string, error) {
 
 	switch name {
 	case "plan":
-		return t.plan(client, owner, repo)
+		return t.plan(client, owner, repo, a.NewRepo)
 	case "audit":
 		return t.audit(client, owner, repo)
 	default:
@@ -95,23 +110,19 @@ func (t *toolSet) run(name string, raw json.RawMessage) (string, error) {
 	}
 }
 
-// plan dry-runs the harden and returns the plan table. When the repo is not
-// reachable as an existing repo, it falls back to the init dry-run plan so an
-// agent can preview create+harden without a separate tool.
-func (t *toolSet) plan(client *github.Client, owner, repo string) (string, error) {
+// plan dry-runs an existing repository, or an explicitly requested new one.
+func (t *toolSet) plan(client *github.Client, owner, repo string, newRepo bool) (string, error) {
 	globals.DryRun = true
 	globals.Preset = globals.PresetOSS
 	var out strings.Builder
-	err := apply.RunWithClientForMCP(client, owner, repo, &out)
-	if err == nil {
+	if newRepo {
+		if err := apply.PlanNewRepo(owner, repo, "private", &out); err != nil {
+			return "", err
+		}
 		return out.String(), nil
 	}
-	out.Reset()
-	_, _ = fmt.Fprintf(&out, "repo %s/%s not reachable (%v) — init dry-run plan (private):\n\n", owner, repo, err)
-	if perr := apply.PlanNewRepo(owner, repo, "private", &out); perr != nil {
-		return "", err // surface the original plan error, not the fallback's
-	}
-	return out.String(), nil
+	err := apply.RunWithClientForMCP(client, owner, repo, &out)
+	return out.String(), err
 }
 
 // audit runs the read-only baseline check and returns the report.
