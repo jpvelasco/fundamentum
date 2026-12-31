@@ -177,6 +177,11 @@ func execute(c *github.Client, owner, repo string, snap *Snapshot, mode Mode, st
 	if err := c.DisableSecurity(owner, repo, snap.Security); err != nil {
 		return err
 	}
+	if hasUnavailable(snap, UnavailableCodeScanning) {
+		_, _ = fmt.Fprintln(stdout, "  ⚠ skipping CodeQL default setup (unavailable on this plan)")
+	} else if err := c.RestoreCodeQLDefaultSetup(owner, repo, snap.Security.CodeQLDefaultSetup); err != nil {
+		return fmt.Errorf("restore CodeQL default setup: %w", err)
+	}
 	_, _ = fmt.Fprintln(stdout, "  ✓ restored security toggles")
 	if mode == ModeSettings {
 		_, _ = fmt.Fprintln(stdout, "\n  ✓ Done — files + settings reverted")
