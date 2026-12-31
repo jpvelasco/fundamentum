@@ -37,8 +37,12 @@ func ApplyPreset(name string) error {
 	}
 	switch p {
 	case PresetStrict:
-		Strict = true
-		AdvancedSecurity = true
+		if !Explicit("strict") {
+			Strict = true
+		}
+		if !Explicit("advanced-security") {
+			AdvancedSecurity = true
+		}
 	case PresetOSS, PresetPrivate:
 		// Public/private file sets still follow repo visibility. oss does
 		// not force GHAS on a private repo; private does not enable it.

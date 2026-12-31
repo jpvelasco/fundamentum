@@ -98,6 +98,24 @@ func TestBotManagedFlagWithPresets(t *testing.T) {
 	})
 }
 
+func TestStrictPresetExplicitFalseExport(t *testing.T) {
+	resetRootGlobals(t)
+	cmd := newRootCmd()
+	var out strings.Builder
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"export", "--preset=strict", "--strict=false", "--advanced-security=false"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var baseline globals.Baseline
+	if err := json.Unmarshal([]byte(out.String()), &baseline); err != nil {
+		t.Fatal(err)
+	}
+	if baseline.Strict || baseline.AdvancedSecurity {
+		t.Fatalf("explicit false flags overridden: %+v", baseline)
+	}
+}
+
 func TestRequireChecksFlag(t *testing.T) {
 	resetRootGlobals(t)
 

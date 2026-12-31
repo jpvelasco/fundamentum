@@ -242,12 +242,11 @@ func runWithClient(client *github.Client, owner, repo string, stdin io.Reader, s
 	}
 
 	paidSecurity := globals.AdvancedSecurity
-	if !github.IsPublicVisibility(visibility) && !paidSecurity {
+	if !github.IsPublicVisibility(visibility) && !paidSecurity && !globals.Explicit("advanced-security") {
 		switch {
 		case globals.Preset != "":
-			// Named presets skip the prompt. Only --preset strict
-			// (or an explicit --advanced-security) enables GHAS.
-			paidSecurity = globals.Preset == globals.PresetStrict
+			// Named presets skip the prompt; preflight already applied
+			// their advanced-security default.
 		case globals.DryRun:
 			// Show the GHAS plan lines a live run would offer.
 			paidSecurity = true

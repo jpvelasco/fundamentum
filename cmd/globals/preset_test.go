@@ -33,6 +33,7 @@ func TestApplyPreset(t *testing.T) {
 		Preset = ""
 		Strict = false
 		AdvancedSecurity = false
+		ResetExplicit()
 	})
 
 	if err := ApplyPreset("nope"); err == nil {
@@ -53,5 +54,21 @@ func TestApplyPreset(t *testing.T) {
 	}
 	if !Strict || !AdvancedSecurity || Preset != PresetStrict {
 		t.Fatalf("strict: Strict=%v AdvancedSecurity=%v Preset=%q", Strict, AdvancedSecurity, Preset)
+	}
+}
+
+func TestStrictPresetRespectsExplicitFalse(t *testing.T) {
+	t.Cleanup(func() {
+		Preset, Strict, AdvancedSecurity = "", false, false
+		ResetExplicit()
+	})
+	Strict, AdvancedSecurity = false, false
+	NoteExplicit("strict")
+	NoteExplicit("advanced-security")
+	if err := ApplyPreset("strict"); err != nil {
+		t.Fatal(err)
+	}
+	if Strict || AdvancedSecurity {
+		t.Fatal("strict preset must preserve explicit false flags")
 	}
 }
