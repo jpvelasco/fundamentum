@@ -1,5 +1,5 @@
 // Package mcp implements the "fundamentum mcp" command: a stdio MCP server
-// exposing plan, audit, and apply tools for agent-driven repo hardening.
+// exposing read-only plan and audit tools for agent-driven repo hardening.
 package mcp
 
 import (

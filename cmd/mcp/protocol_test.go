@@ -75,7 +75,7 @@ func TestServe_ToolsList(t *testing.T) {
 	for _, tool := range result.Tools {
 		names = append(names, tool.Name)
 	}
-	want := []string{"plan", "audit", "apply"}
+	want := []string{"plan", "audit"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Errorf("tools = %v, want %v", names, want)
 	}
