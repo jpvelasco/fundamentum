@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -51,8 +52,17 @@ func TestFileFailureBlocksLabelsButPreservesOtherSteps(t *testing.T) {
 			}
 			var output bytes.Buffer
 			err = applyItems(c, "owner", "repo", "main", items, false, nil, &output)
-			if err == nil || mutations != 0 || !strings.Contains(output.String(), "label unchanged") {
+			if err == nil || mutations != 0 {
 				t.Fatalf("apply = %v, label writes=%d, output=%s", err, mutations, output.String())
+			}
+			if failedPath == revert.BaselinePath {
+				if len(calls) != 0 || !strings.Contains(err.Error(), "snapshot persistence failed") {
+					t.Fatalf("snapshot failure must stop subsequent steps: calls=%v, error=%v", calls, err)
+				}
+				return
+			}
+			if !strings.Contains(output.String(), "label unchanged") {
+				t.Fatalf("expected label skip, output=%s", output.String())
 			}
 			for _, step := range []string{"settings", "security", "protection", "actions"} {
 				if calls[step] != 1 {
@@ -60,6 +70,62 @@ func TestFileFailureBlocksLabelsButPreservesOtherSteps(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSnapshotCaptureFailureStopsApply(t *testing.T) {
+	for _, viaPR := range []bool{false, true} {
+		t.Run(fmt.Sprintf("viaPR=%t", viaPR), func(t *testing.T) {
+			writes := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					writes++
+				}
+				if strings.HasSuffix(r.URL.Path, "/contents/README.md") {
+					_, _ = w.Write([]byte(`{"encoding":"none","content":"","sha":"large"}`))
+					return
+				}
+				w.WriteHeader(http.StatusForbidden)
+			}))
+			defer srv.Close()
+			applied := false
+			items := []wizard.Item{
+				{Name: "README.md", Content: []byte("new"), Action: wizard.ActionUpdate},
+				{Name: "settings", Action: wizard.ActionUpdate, Apply: func() error { applied = true; return nil }},
+			}
+			err := applyItems(github.NewClient("t", false).WithBaseURL(srv.URL), "owner", "repo", "main", items, viaPR, nil, io.Discard)
+			if err == nil || !strings.Contains(err.Error(), "content is unavailable") || writes != 0 || applied {
+				t.Fatalf("snapshot failure: err=%v writes=%d nonfile=%v", err, writes, applied)
+			}
+		})
+	}
+}
+
+func TestSnapshotFallbackPRFailureStopsApply(t *testing.T) {
+	flow := runFlowHandler()
+	writes := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/contents/"+revert.BaselinePath):
+			w.WriteHeader(http.StatusConflict)
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/branches/main"):
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodPut:
+			writes++
+			w.WriteHeader(http.StatusCreated)
+		default:
+			flow(w, r)
+		}
+	}))
+	defer srv.Close()
+	applied := false
+	items := []wizard.Item{
+		{Name: "README.md", Content: []byte("new"), Action: wizard.ActionUpdate},
+		{Name: "settings", Action: wizard.ActionUpdate, Apply: func() error { applied = true; return nil }},
+	}
+	err := applyItems(github.NewClient("t", false).WithBaseURL(srv.URL), "owner", "repo", "main", items, false, nil, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "snapshot persistence failed") || writes != 0 || applied {
+		t.Fatalf("PR fallback failure: err=%v writes=%d nonfile=%v", err, writes, applied)
 	}
 }
 

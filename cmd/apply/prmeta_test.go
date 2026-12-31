@@ -36,7 +36,7 @@ func TestApplyItems_DeferralNamesFollowUp(t *testing.T) {
 	items := newFileItems([]string{".github/SECURITY.md"}, [][]byte{[]byte("x")}, []func() error{func() error { return nil }})
 	opts := &github.BranchProtectionOptions{}
 	var out strings.Builder
-	testWithServer(t, prMockHandler(), func(c *github.Client) {
+	testWithServer(t, withSnapshotResponses(prMockHandler()), func(c *github.Client) {
 		if err := applyItems(c, "owner", "repo", "main", items, true, opts, &out); err != nil {
 			t.Fatalf("applyItems: %v", err)
 		}

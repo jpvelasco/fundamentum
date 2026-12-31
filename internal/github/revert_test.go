@@ -27,6 +27,18 @@ func TestGetFileContent_FoundAndMissing(t *testing.T) {
 	}
 }
 
+func TestGetFileContent_UnavailableEncoding(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"encoding":"none","content":"","sha":"large"}`))
+	}))
+	defer srv.Close()
+	c := NewClient("t", false).WithBaseURL(srv.URL)
+	_, _, ok, err := c.GetFileContent("o", "r", "large.yml", "")
+	if err == nil || ok || !strings.Contains(err.Error(), "content is unavailable") {
+		t.Fatalf("GetFileContent(large) = ok=%v err=%v, want unavailable content error", ok, err)
+	}
+}
+
 func TestGetRulesetBody_FoundAndMissing(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/rulesets") && !strings.Contains(r.URL.Path, "/rulesets/") {
