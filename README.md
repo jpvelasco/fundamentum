@@ -329,6 +329,8 @@ Files/settings modes leave labels alone. Full revert deletes labels recorded as 
 `fundamentum mcp` runs a read-only [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. It exposes two tools:
 
 - `plan` — dry-run a harden and return the plan table (never changes anything).
+  To plan a new private repository, explicitly set `new_repo: true`; existing
+  repository errors are returned rather than treated as proof it is absent.
 - `audit` — compare a repo to the baseline without changing repository or installation settings. A configured app-key audit mints a short-lived metadata-only inspection token.
 
 The MCP `apply` tool is no longer available. Review the plan and run
