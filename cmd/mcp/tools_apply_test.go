@@ -2,45 +2,22 @@ package mcp
 
 import (
 	"encoding/json"
-	"net/http"
 	"strings"
 	"testing"
 
-	"github.com/jpvelasco/fundamentum/cmd/globals"
 	"github.com/jpvelasco/fundamentum/internal/github"
 )
 
-func TestRun_ApplyToolMutates(t *testing.T) {
+func TestRun_ApplyToolRejected(t *testing.T) {
 	resetGlobals(t)
-	var wrote bool
-	srv := mockGitHub(t)
-	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut || r.Method == http.MethodPost || r.Method == http.MethodPatch {
-			wrote = true
-		}
-		mockGitHub(t).Config.Handler.ServeHTTP(w, r)
-	})
-	defer srv.Close()
+	called := false
 	newClient = func(token string, verbose bool) *github.Client {
-		return github.NewClient(token, verbose).WithBaseURL(srv.URL)
+		called = true
+		return github.NewClient(token, verbose)
 	}
-	// The mock repo has no protect-main, so apply fails after attempting
-	// writes — the point is the mutating path runs (not DryRun-only).
 	_, err := (&toolSet{}).run("apply", json.RawMessage(`{"repo":"owner/repo"}`))
-	if err == nil {
-		t.Log("apply succeeded against mock (unexpected but fine)")
-	}
-	if !wrote {
-		t.Errorf("apply never issued a write; output path not exercised")
-	}
-}
-
-func TestRun_ApplyMissingToken(t *testing.T) {
-	resetGlobals(t)
-	globals.Token = ""
-	t.Setenv("GITHUB_TOKEN", "")
-	if _, err := (&toolSet{}).run("apply", json.RawMessage(`{"repo":"owner/repo"}`)); err == nil {
-		t.Fatal("apply without a token must error")
+	if err == nil || !strings.Contains(err.Error(), "unknown tool") || called {
+		t.Fatalf("apply must be rejected before creating a client: %v", err)
 	}
 }
 
@@ -86,16 +63,22 @@ func TestServe_ToolsCallUnknownToolIsErrorContent(t *testing.T) {
 	s := &server{tools: &toolSet{}}
 	resps := serveRoundTrip(t, s,
 		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"nope","arguments":{"repo":"owner/repo"}}}`,
+		`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"apply","arguments":{"repo":"owner/repo"}}}`,
 	)
-	if len(resps) != 1 || resps[0].Error != nil {
-		t.Fatalf("unknown tool must be isError content, not protocol error: %+v", resps)
+	if len(resps) != 2 {
+		t.Fatalf("responses = %d, want 2", len(resps))
 	}
-	var result struct {
-		IsError bool `json:"isError"`
-	}
-	b, _ := json.Marshal(resps[0].Result)
-	_ = json.Unmarshal(b, &result)
-	if !result.IsError {
-		t.Errorf("unknown tool result = %+v, want isError", result)
+	for _, response := range resps {
+		if response.Error != nil {
+			t.Fatalf("unknown tool must be isError content, not protocol error: %+v", response)
+		}
+		var result struct {
+			IsError bool `json:"isError"`
+		}
+		b, _ := json.Marshal(response.Result)
+		_ = json.Unmarshal(b, &result)
+		if !result.IsError {
+			t.Errorf("unknown tool result = %+v, want isError", result)
+		}
 	}
 }

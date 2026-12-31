@@ -589,10 +589,10 @@ func TestCreateBranchRuleset_SkipStatusChecks(t *testing.T) {
 }
 
 func TestNewClient_EmptyToken(t *testing.T) {
-	// When token is empty, it falls back to env var (which is empty in test)
+	t.Setenv("GITHUB_TOKEN", "")
 	c := NewClient("", false)
 	if c.Token != "" {
-		t.Errorf("expected empty token fallback, got %q", c.Token)
+		t.Error("expected empty token fallback")
 	}
 	// Verify client is usable
 	if c.client == nil {
