@@ -23,7 +23,7 @@ func TestApplyItems_ViaPRWithoutFilesKeepsRequiredChecks(t *testing.T) {
 		},
 	}}
 
-	err := applyItems(github.NewClient("", false), "owner", "repo", "main", items, true, opts, io.Discard)
+	err := applyItems(snapshotTestClient(t), "owner", "repo", "main", items, true, opts, io.Discard)
 	if err != nil {
 		t.Fatalf("applyItems() error: %v", err)
 	}

@@ -77,7 +77,7 @@ func newFileItems(names []string, content [][]byte, applies []func() error) []wi
 
 func runApplyItemsExpectNoError(t *testing.T, handler http.HandlerFunc, items []wizard.Item, viaPR bool) {
 	t.Helper()
-	testWithServer(t, handler, func(c *github.Client) {
+	testWithServer(t, withSnapshotResponses(handler), func(c *github.Client) {
 		if err := applyItems(c, "owner", "repo", "main", items, viaPR, nil, io.Discard); err != nil {
 			t.Errorf("expected no error, got: %v", err)
 		}
@@ -147,7 +147,7 @@ func TestApplyItems_WritesToInjectedWriter(t *testing.T) {
 
 func testWithServerOutput(t *testing.T, handler http.HandlerFunc, items []wizard.Item, viaPR bool, out io.Writer, verify func(*testing.T)) {
 	t.Helper()
-	srv := httptest.NewServer(handler)
+	srv := httptest.NewServer(withSnapshotResponses(handler))
 	defer srv.Close()
 	c := github.NewClient("t", false).WithBaseURL(srv.URL)
 	if err := applyItems(c, "owner", "repo", "main", items, viaPR, nil, out); err != nil {
@@ -167,12 +167,12 @@ func TestApplyItems_No409(t *testing.T) {
 		[][]byte{[]byte("me"), []byte("sec")},
 		[]func() error{func() error { return nil }, func() error { return nil }},
 	)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(withSnapshotResponses(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/pulls") {
 			prOpened = true
 		}
 		handler(w, r)
-	}))
+	})))
 	defer srv.Close()
 	c := github.NewClient("t", false).WithBaseURL(srv.URL)
 	if err := applyItems(c, "owner", "repo", "main", items, false, nil, io.Discard); err != nil {
@@ -330,7 +330,7 @@ func TestApplyItems_StrictOptionalFailureFailsRun(t *testing.T) {
 			Apply:    func() error { return fmt.Errorf("API error") },
 		},
 	}
-	c := github.NewClient("", false)
+	c := snapshotTestClient(t)
 	err := applyItems(c, "owner", "repo", "main", items, false, nil, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "required items failed") {
 		t.Errorf("--strict must fail the run when an optional core step fails, got: %v", err)
@@ -346,7 +346,7 @@ func TestApplyItems_ErrorHandling_NonFatal(t *testing.T) {
 			Apply:    func() error { return fmt.Errorf("API error") },
 		},
 	}
-	c := github.NewClient("", false)
+	c := snapshotTestClient(t)
 	if err := applyItems(c, "owner", "repo", "main", items, false, nil, io.Discard); err != nil {
 		t.Errorf("optional item failure must not fail the run, got: %v", err)
 	}
@@ -360,7 +360,7 @@ func TestApplyItems_BranchProtectionFailureFailsRun(t *testing.T) {
 			Apply:  func() error { return fmt.Errorf("ruleset create failed") },
 		},
 	}
-	c := github.NewClient("", false)
+	c := snapshotTestClient(t)
 	err := applyItems(c, "owner", "repo", "main", items, false, nil, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "required items failed") {
 		t.Errorf("core branch-protection failure must fail the run, got: %v", err)
@@ -410,7 +410,7 @@ func assertDeferredRequiredChecks(t *testing.T, viaPR bool, refStatus int, failM
 		rulesetsCapture,
 		prMockHandler(),
 	)
-	testWithServer(t, handler, func(c *github.Client) {
+	testWithServer(t, withSnapshotResponses(handler), func(c *github.Client) {
 		items := []wizard.Item{
 			{
 				Name:    ".github/CODEOWNERS",
@@ -454,7 +454,7 @@ func TestApplyItems_RequiredNonFileError(t *testing.T) {
 			Apply:  func() error { return fmt.Errorf("API error") },
 		},
 	}
-	c := github.NewClient("", false)
+	c := snapshotTestClient(t)
 	err := applyItems(c, "owner", "repo", "main", items, false, nil, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "required items failed") {
 		t.Errorf("expected required-items error, got: %v", err)
@@ -692,9 +692,16 @@ func TestApplyItems_RequiredFileError(t *testing.T) {
 	}
 	handler := combineHandlers(
 		gitBatchHandler(http.StatusInternalServerError),
+		func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/contents/.github/fundamentum-baseline.json") {
+				w.WriteHeader(http.StatusCreated)
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		},
 		perFileHandler(http.StatusNotFound, http.StatusForbidden),
 	)
-	testWithServer(t, handler, func(c *github.Client) {
+	testWithServer(t, withSnapshotResponses(handler), func(c *github.Client) {
 		err := applyItems(c, "owner", "repo", "main", items, false, nil, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), "required items failed") {
 			t.Errorf("expected required-items error, got: %v", err)
@@ -750,9 +757,9 @@ func TestApplyItems_ViaPRFailure(t *testing.T) {
 		[]func() error{func() error { return nil }},
 	)
 	// PR branch creation fails (404 on GET /branches/main) → ApplyViaPR errors.
-	testWithServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	testWithServer(t, withSnapshotResponses(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
-	}), func(c *github.Client) {
+	})), func(c *github.Client) {
 		err := applyItems(c, "owner", "repo", "main", items, true, nil, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), "apply via PR") {
 			t.Errorf("expected apply-via-PR error, got: %v", err)
@@ -830,7 +837,7 @@ func TestApplyItems_PerFile409SwitchesToPR(t *testing.T) {
 	})
 	opts := &github.BranchProtectionOptions{}
 	var dbg strings.Builder
-	testWithServer(t, handler, func(c *github.Client) {
+	testWithServer(t, withSnapshotResponses(handler), func(c *github.Client) {
 		if err := applyItems(c, "owner", "repo", "main", items, false, opts, &dbg); err != nil {
 			t.Fatalf("applyItems() error: %v\n%s", err, dbg.String())
 		}
