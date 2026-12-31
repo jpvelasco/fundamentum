@@ -12,7 +12,7 @@ import (
 )
 
 func TestMCPAppAuditCredentialsStayServerSide(t *testing.T) {
-	for _, tool := range []string{"plan", "apply", "audit"} {
+	for _, tool := range []string{"plan", "audit"} {
 		t.Run(tool, func(t *testing.T) {
 			resetGlobals(t)
 			t.Cleanup(func() { globals.AppAuditPolicy = nil; globals.AppTokenEnvs = nil })

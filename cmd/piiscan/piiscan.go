@@ -20,17 +20,48 @@ var ErrFindings = errors.New("pii-scan: identifier-shaped values found; scrub th
 
 // NewCmd returns the pii-scan subcommand.
 func NewCmd() *cobra.Command {
-	return &cobra.Command{
+	var manifestPath, batchPath string
+	cmd := &cobra.Command{
 		Use:   "pii-scan [PATH...]",
 		Short: "Scan local files with the CI PII gate's scanner and allowlist",
 		Long: "Scan the named files and directories (default: the current directory) using the same shapes, exemptions, and " + pii.AllowlistPath + " as the pii-gate check. " +
 			"Run it from the repository root so paths match the allowlist's path globs. .git is skipped; symlinks are not followed. " +
 			"Exits non-zero on findings or when the scan could not run. Output carries file:line and shape, never the value. " +
-			"Pre-commit hook: `git diff --cached --name-only -z --diff-filter=ACMR | xargs -0 -r fundamentum pii-scan` (-r keeps GNU xargs from scanning the whole tree when nothing is staged; modern BSD xargs ignores it).",
+			"For a pre-commit hook, scan staged Git blobs using the manifest and batch procedure in the README; scanning paths reads the working tree instead.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
+			if cmd.Flags().Changed("manifest") || cmd.Flags().Changed("batch") {
+				if manifestPath == "" || batchPath == "" || len(args) != 0 {
+					return errors.New("--manifest and --batch must be supplied together without paths")
+				}
+				return runManifest(manifestPath, batchPath, cmd.OutOrStdout())
+			}
 			return run(args, cmd.OutOrStdout())
 		},
+	}
+	cmd.Flags().StringVar(&manifestPath, "manifest", "", "Git tree manifest produced by git ls-tree -r -z")
+	cmd.Flags().StringVar(&batchPath, "batch", "", "matching Git blob batch produced by git cat-file --batch")
+	return cmd
+}
+
+func runManifest(manifestPath, batchPath string, out io.Writer) error {
+	manifest, err := os.Open(manifestPath) // #nosec G304 -- operator-named input
+	if err != nil {
+		return errors.New("cannot open tracked-tree manifest")
+	}
+	defer func() { _ = manifest.Close() }()
+	batch, err := os.Open(batchPath) // #nosec G304 -- operator-named input
+	if err != nil {
+		return errors.New("cannot open tracked blobs")
+	}
+	defer func() { _ = batch.Close() }()
+	switch pii.Run(manifest, batch, out) {
+	case 0:
+		return nil
+	case 1:
+		return ErrFindings
+	default:
+		return errors.New("pii-scan: invalid or incomplete tracked-tree input")
 	}
 }
 
