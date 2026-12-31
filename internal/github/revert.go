@@ -33,6 +33,9 @@ func (c *Client) GetFileContent(owner, repo, path, ref string) (content string, 
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		return "", "", false, fmt.Errorf("decode file %s: %w", path, err)
 	}
+	if body.Encoding != "" && body.Encoding != "base64" {
+		return "", "", false, fmt.Errorf("get file %s: content is unavailable (encoding %q); cannot capture a safe snapshot", path, body.Encoding)
+	}
 	return body.Content, body.SHA, true, nil
 }
 

@@ -28,6 +28,35 @@ func newTestServer(handler http.HandlerFunc) (*httptest.Server, *github.Client) 
 	return srv, github.NewClient("t", false).WithBaseURL(srv.URL)
 }
 
+func withSnapshotResponses(handler http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			switch r.URL.Path {
+			case "/repos/owner/repo":
+				_, _ = w.Write([]byte(`{"visibility":"public"}`))
+				return
+			case "/repos/owner/repo/vulnerability-alerts", "/repos/owner/repo/automated-security-fixes":
+				w.WriteHeader(http.StatusNoContent)
+				return
+			case "/repos/owner/repo/code-scanning/default-setup":
+				_, _ = w.Write([]byte(`{"state":"not-configured"}`))
+				return
+			case "/repos/owner/repo/rulesets":
+				_, _ = w.Write([]byte(`[]`))
+				return
+			}
+		}
+		handler(w, r)
+	}
+}
+
+func snapshotTestClient(t *testing.T) *github.Client {
+	t.Helper()
+	srv := httptest.NewServer(withSnapshotResponses(combineHandlers(gitBatchHandler(http.StatusOK), prMockHandler())))
+	t.Cleanup(srv.Close)
+	return github.NewClient("t", false).WithBaseURL(srv.URL)
+}
+
 func buildItemsForTest(
 	t *testing.T,
 	c *github.Client,

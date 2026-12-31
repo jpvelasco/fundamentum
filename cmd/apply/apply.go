@@ -1004,10 +1004,7 @@ func applyItems(c *github.Client, owner, repo, branch string, items []wizard.Ite
 			err = snap.CaptureLabels(c, owner, repo, labelNames)
 		}
 		if err != nil {
-			if len(labelNames) > 0 {
-				return fmt.Errorf("snapshot failed — labels unchanged; fix snapshot access and re-run: %w", err)
-			}
-			_, _ = fmt.Fprintf(stdout, "  %-45s  ⚠ snapshot failed (%v) — continuing without it\n", "snapshot", err)
+			return fmt.Errorf("snapshot failed — no changes applied; fix snapshot access and re-run: %w", err)
 		} else {
 			// Print a warning for each feature unavailable on this plan.
 			for _, feat := range snap.Unavailable {
@@ -1026,7 +1023,7 @@ func applyItems(c *github.Client, owner, repo, branch string, items []wizard.Ite
 			if err != nil {
 				return fmt.Errorf("encode snapshot: %w", err)
 			}
-			fileChanges = append(fileChanges, github.FileChange{Path: revert.BaselinePath, Content: snapBytes})
+			fileChanges = append([]github.FileChange{{Path: revert.BaselinePath, Content: snapBytes}}, fileChanges...)
 		}
 	}
 	alreadyDeferred := opts != nil && opts.SkipStatusChecks
@@ -1049,7 +1046,11 @@ func applyItems(c *github.Client, owner, repo, branch string, items []wizard.Ite
 			}
 		default:
 			_, _ = fmt.Fprintf(stdout, "  %-45s  ⚠ single commit failed (%v) — applying file by file\n", "files", err)
-			requiredFailed = requiredFailed || applyFilesPerItem(c, owner, repo, branch, fileChanges, opts, stdout)
+			failed, snapshotErr := applyFilesPerItem(c, owner, repo, branch, fileChanges, opts, stdout)
+			if snapshotErr != nil {
+				return fmt.Errorf("snapshot persistence failed — stopped before applying remaining changes: %w", snapshotErr)
+			}
+			requiredFailed = requiredFailed || failed
 		}
 	}
 
@@ -1138,8 +1139,8 @@ func prMeta(changes []github.FileChange) github.PRMeta {
 // reason (e.g. the batch contains a workflow path, which the git data API
 // refuses for a token without the workflow scope). Workflow writes refused
 // by the scope gate are skipped with a warning — creates as well as updates.
-// Returns true when a required item failed.
-func applyFilesPerItem(c *github.Client, owner, repo, branch string, changes []github.FileChange, opts *github.BranchProtectionOptions, stdout io.Writer) bool {
+// Returns whether an item failed and any snapshot persistence error.
+func applyFilesPerItem(c *github.Client, owner, repo, branch string, changes []github.FileChange, opts *github.BranchProtectionOptions, stdout io.Writer) (bool, error) {
 	requiredFailed := false
 	for _, ch := range changes {
 		_, _ = fmt.Fprintf(stdout, "  %-45s  applying...", ch.Path)
@@ -1154,19 +1155,25 @@ func applyFilesPerItem(c *github.Client, owner, repo, branch string, changes []g
 			deferRequiredChecks(opts, remaining)
 			if err := applyFilesViaPR(c, owner, repo, branch, remaining, stdout); err != nil {
 				_, _ = fmt.Fprintf(stdout, "  %-45s  ✗ %v\n", "files (PR fallback)", err)
-				requiredFailed = true
+				if ch.Path == revert.BaselinePath {
+					return true, err
+				}
+				return true, nil
 			}
-			return requiredFailed
+			return requiredFailed, nil
 		case err != nil:
 			_, _ = fmt.Fprint(stdout, "\r")
 			wizard.PrintItemError(stdout, wizard.Item{Name: ch.Path}, err)
+			if ch.Path == revert.BaselinePath {
+				return true, err
+			}
 			requiredFailed = true
 		default:
 			_ = action
 			_, _ = fmt.Fprintf(stdout, "\r  %-45s  ✓\n", ch.Path)
 		}
 	}
-	return requiredFailed
+	return requiredFailed, nil
 }
 
 // changesAfter returns the changes after the first entry whose Path matches.
