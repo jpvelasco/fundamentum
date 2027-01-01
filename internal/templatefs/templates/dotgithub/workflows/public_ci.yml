@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a  # v9
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6  # v10.0.0
         with:
           version: v2.15.0
 
@@ -44,7 +44,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a  # v9
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6  # v10.0.0
         with:
           version: v2.15.0
 
@@ -124,7 +124,7 @@ jobs:
       # Codecov's PyPI dependencies provide macOS wheels for Python 3.13.
       - name: Set up Python for Codecov on macOS
         if: runner.os == 'macOS' && github.event_name == 'pull_request' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '3.13'
       # Public PR reports use no upload secret or OIDC permission. Skip fork
@@ -132,7 +132,7 @@ jobs:
       # would fail. Codecov needs this head report as well as the main report.
       - name: Upload public PR coverage to Codecov
         if: github.event_name == 'pull_request' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
         with:
           use_oidc: false
           use_pypi: true
@@ -182,7 +182,7 @@ jobs:
           name: coverage-${{ matrix.os }}
       - name: Set up Python for Codecov on macOS
         if: runner.os == 'macOS'
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '3.13'
       # Upload per-OS coverage so Codecov merges all legs. A Linux-only report
@@ -193,7 +193,7 @@ jobs:
       # fail_ci_if_error: false — Codecov is a soft gate; infra flakiness
       # must not fail the workflow and block valid pushes.
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
         with:
           use_oidc: true
           use_pypi: true
@@ -204,7 +204,7 @@ jobs:
           fail_ci_if_error: false
       - name: Upload test results to Codecov
         if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
         with:
           use_oidc: true
           use_pypi: true

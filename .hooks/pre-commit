@@ -4,10 +4,9 @@ set -euo pipefail
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$HOOK_DIR/lib.sh"
 
-# Fail-fast: live Codecov workflow vs embed template functional parity
-# (OIDC, use_pypi, coverage flags, SHA pin). Action SHAs may differ.
+# Fail-fast: workflow functional parity and shared action pins.
 echo "→ template drift"
-go test ./internal/templatefs/ -run TestCodecovTemplateDrift -count=1
+go test ./internal/templatefs/ -run 'TestCodecovTemplateDrift|TestActionPinParity' -count=1
 echo "→ build"
 go build ./...
 echo "→ lint"

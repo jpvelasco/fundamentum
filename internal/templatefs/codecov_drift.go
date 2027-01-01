@@ -12,8 +12,8 @@ import (
 // into the Test job of ci.yml (fabrica standard), so both live and template are
 // the CI workflow.
 //
-// Action SHAs for checkout/setup-go/codecov and branch names are intentionally
-// excluded — those may differ between this repo and what we ship to new repos.
+// Action SHAs and branch names are excluded from this functional comparison;
+// shared action pins are checked separately by TestActionPinParity.
 type CodecovFunctional struct {
 	IDTokenWrite      bool
 	UseOIDC           bool   // use_oidc: true OR use_oidc: ${{ ... }} (XOR-with-token expr)

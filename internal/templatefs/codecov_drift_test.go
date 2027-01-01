@@ -189,7 +189,8 @@ const liveCIWorkflow = "../../.github/workflows/ci.yml"
 
 // TestCodecovTemplateDrift is the gate used by pre-commit and CI.
 // The live CI workflow is source of truth for Codecov upload settings; the embed
-// template that fundamentum ships (public_ci.yml) must match. Action SHAs may differ.
+// template that fundamentum ships (public_ci.yml) must match. Action SHAs are
+// checked separately by TestActionPinParity.
 func TestCodecovTemplateDrift(t *testing.T) {
 	liveBytes, err := os.ReadFile(liveCIWorkflow)
 	if err != nil {
