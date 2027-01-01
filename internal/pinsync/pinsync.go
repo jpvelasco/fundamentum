@@ -36,12 +36,13 @@ type exception struct {
 }
 
 type reference struct {
-	action string
-	value  string
-	sha    string
-	tag    string
-	path   string
-	line   int
+	action  string
+	value   string
+	sha     string
+	tag     string
+	comment string
+	path    string
+	line    int
 }
 
 type file struct {
@@ -152,7 +153,7 @@ func collectRef(value *yaml.Node, path string, refs *[]reference) error {
 	}
 	*refs = append(*refs, reference{
 		action: strings.ToLower(match[1]), value: value.Value,
-		sha: match[2], tag: tag, path: path, line: value.Line,
+		sha: match[2], tag: tag, comment: value.LineComment, path: path, line: value.Line,
 	})
 	return nil
 }
@@ -174,6 +175,9 @@ func Changes(root fs.FS) (map[string][]byte, []string, error) {
 			old, ok := sources[ref.action]
 			if ok && old.sha != ref.sha {
 				return nil, nil, fmt.Errorf("%s has conflicting live pins in %s:%d and %s:%d", ref.action, old.path, old.line, ref.path, ref.line)
+			}
+			if ok && old.tag != "" && ref.tag != "" && old.tag != ref.tag {
+				return nil, nil, fmt.Errorf("%s has conflicting live version comments in %s:%d and %s:%d", ref.action, old.path, old.line, ref.path, ref.line)
 			}
 			if !ok || (old.tag == "" && ref.tag != "") {
 				sources[ref.action] = ref
@@ -225,7 +229,10 @@ func Changes(root fs.FS) (map[string][]byte, []string, error) {
 				return nil, nil, fmt.Errorf("%s:%d: cannot safely update action reference", ref.path, ref.line)
 			}
 			line = strings.Replace(line, ref.value, strings.Replace(ref.value, ref.sha, src.sha, 1), 1)
-			if src.tag != "" && ref.tag != "" {
+			if (src.tag == "") != (ref.tag == "") || (ref.tag == "" && ref.comment != "") {
+				return nil, nil, fmt.Errorf("%s:%d: cannot safely update version comment for %s", ref.path, ref.line, ref.action)
+			}
+			if src.tag != "" {
 				comment := strings.LastIndex(line, "#")
 				if comment < 0 {
 					return nil, nil, fmt.Errorf("%s:%d: cannot safely update version comment", ref.path, ref.line)
@@ -242,10 +249,10 @@ func Changes(root fs.FS) (map[string][]byte, []string, error) {
 		if !seenUnmanaged[action] {
 			return nil, nil, fmt.Errorf("unmanaged exception for %s is stale: template action is absent", action)
 		}
-		for ex := range exceptions {
-			if !seenExceptions[ex] {
-				return nil, nil, fmt.Errorf("stale pin exception for %s in %s", ex.action, ex.path)
-			}
+	}
+	for ex := range exceptions {
+		if !seenExceptions[ex] {
+			return nil, nil, fmt.Errorf("stale pin exception for %s in %s", ex.action, ex.path)
 		}
 	}
 	sort.Strings(diagnostics)

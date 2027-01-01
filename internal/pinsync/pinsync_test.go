@@ -82,6 +82,44 @@ func TestExplicitExceptionIsScopedAndExpires(t *testing.T) {
 	}
 }
 
+func TestStaleExceptionFailsWithoutUnmanagedActions(t *testing.T) {
+	saved := unmanaged
+	unmanaged = map[string]string{}
+	t.Cleanup(func() { unmanaged = saved })
+	ex := exception{path: TemplateDir + "/ci.yml", action: "actions/example", sha: oldSHA}
+	exceptions[ex] = "test reason"
+	t.Cleanup(func() { delete(exceptions, ex) })
+	aligned := "jobs:\n  x:\n    steps:\n      - uses: actions/example@" + newSHA + "\n"
+	root := fixtures(aligned, aligned)
+	delete(root, TemplateDir+"/extra.yaml")
+	_, _, err := Changes(root)
+	if err == nil || !strings.Contains(err.Error(), "stale pin exception") {
+		t.Fatalf("expected stale exception error, got %v", err)
+	}
+}
+
+func TestChangesRejectsAmbiguousVersionComments(t *testing.T) {
+	ref := func(sha, comment string) string {
+		return "jobs:\n  x:\n    steps:\n      - uses: actions/example@" + sha + comment + "\n"
+	}
+	tests := []struct {
+		name, live, template string
+	}{
+		{"missing live version", ref(newSHA, ""), ref(oldSHA, " # v1")},
+		{"missing template version", ref(newSHA, " # v2"), ref(oldSHA, "")},
+		{"unrecognized template comment", ref(newSHA, ""), ref(oldSHA, " # old version")},
+		{"conflicting live versions", ref(newSHA, " # v2") + "      - uses: actions/example@" + newSHA + " # v3\n", ref(oldSHA, " # v1")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, _, err := Changes(fixtures(tt.live, tt.template))
+			if err == nil || !strings.Contains(err.Error(), "version comment") {
+				t.Fatalf("expected ambiguous version comment error, got %v", err)
+			}
+		})
+	}
+}
+
 func TestCodeQLSubactionsMustMatch(t *testing.T) {
 	live := "jobs:\n  test:\n    steps:\n      - uses: github/codeql-action/init@" + newSHA + "\n      - uses: github/codeql-action/analyze@" + newSHA + "\n"
 	template := "jobs:\n  test:\n    steps:\n      - uses: github/codeql-action/init@" + newSHA + "\n      - uses: github/codeql-action/analyze@" + oldSHA + "\n"
