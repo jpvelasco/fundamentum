@@ -19,16 +19,12 @@ func TestCoverageUploadTrustBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name, branch string
-		content      []byte
-		// codacySchedule reports whether the Codacy coverage chain also accepts
-		// the weekly scheduled run: the live ci.yml carries the schedule safety
-		// net for bot auto-merges that fire no push workflow (#394); the shipped
-		// template stays on push/dispatch until that product change is decided.
+		name, branch   string
+		content        []byte
 		codacySchedule bool
 	}{
 		{"live", "main", live, true},
-		{"template", "{{.DefaultBranch}}", template, false},
+		{"template", "{{.DefaultBranch}}", template, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var workflow struct {
@@ -51,6 +47,16 @@ func TestCoverageUploadTrustBoundaries(t *testing.T) {
 			}
 			if _, ok := workflow.On["workflow_dispatch"]; !ok {
 				t.Error("CI must support manual coverage refreshes")
+			}
+			schedule, ok := workflow.On["schedule"].([]any)
+			if !ok || len(schedule) == 0 {
+				t.Error("CI must schedule coverage refreshes with a cron expression")
+			} else {
+				entry, ok := schedule[0].(map[string]any)
+				cron, valid := entry["cron"].(string)
+				if !ok || !valid || strings.TrimSpace(cron) == "" {
+					t.Error("CI schedule must include a cron expression")
+				}
 			}
 			for scope, grant := range workflow.Permissions {
 				if grant == "write" {

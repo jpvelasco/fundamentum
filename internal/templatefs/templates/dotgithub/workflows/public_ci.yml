@@ -5,6 +5,9 @@ on:
     branches: ["{{.DefaultBranch}}"]
   pull_request:
     branches: ["{{.DefaultBranch}}"]
+  # Auto-merges made with GITHUB_TOKEN do not trigger a push workflow.
+  schedule:
+    - cron: "23 6 * * 1"
   workflow_dispatch:
 
 concurrency:
@@ -140,10 +143,10 @@ jobs:
           override_pr: ${{ github.event.number }}
           slug: ${{ github.repository }}
           fail_ci_if_error: false
-      # On default-branch pushes and manual runs, pass the reports to the
-      # upload jobs so the test job can run PR code without upload credentials.
+      # On trusted default-branch runs, pass reports to the upload jobs so
+      # the test job can run PR code without upload credentials.
       - name: Save coverage report
-        if: github.ref == 'refs/heads/{{.DefaultBranch}}' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: github.ref == 'refs/heads/{{.DefaultBranch}}' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: coverage-${{ matrix.os }}
@@ -238,11 +241,11 @@ jobs:
             exit 1
           fi
 
-  # Default-branch pushes and manual runs read the token from the `codacy`
+  # Default-branch pushes, scheduled runs, and manual runs read the token from the `codacy`
   # environment. Restrict it to the default branch as described in GITHUB_SETTINGS.md.
   codacy-upload:
     name: Codacy upload
-    if: github.ref == 'refs/heads/{{.DefaultBranch}}' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/{{.DefaultBranch}}' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
