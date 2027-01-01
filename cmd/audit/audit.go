@@ -235,6 +235,9 @@ func runWithClient(client *github.Client, owner, repo string, stdout io.Writer) 
 		boolCheck("auto-delete branches", info.DeleteBranchOnMerge, "delete_branch_on_merge is false", steps.Settings, selector),
 		securityCheck(missing, skipped, selector),
 	}
+	if coverage, ok := coverageScheduleCheck(liveWorkflows, selector); ok {
+		results = append(results, coverage)
+	}
 	required, detail, err := apply.InspectPIIRule(branchPlan, rollout)
 	if err != nil {
 		return err
