@@ -29,7 +29,7 @@ go test ./...
 go test ./internal/github/...
 
 # Template drift gate (also runs first in pre-commit)
-go test ./internal/templatefs/ -run TestCodecovTemplateDrift -count=1
+go test ./internal/templatefs/ -run 'TestCodecovTemplateDrift|TestActionPinParity' -count=1
 
 # Embedded YAML validity gate (raw templates, pre-substitution)
 go test ./internal/templatefs/ -run TestEmbeddedYAMLParses -count=1
@@ -75,7 +75,7 @@ Pre-commit order: template drift → build → lint → test.
 - `TestCodecovTemplateDrift` — Codecov upload settings must match functionally (Codecov base reports use the push-only `coverage-upload` job; public-PR reports use the test job without secrets or OIDC, fabrica standard; the gate scans the whole workflow file regardless of job): `id-token: write`, `use_oidc` (literal `true` or the XOR `${{ secrets.CODECOV_TOKEN == '' }}` expression), `use_pypi`, `fail_ci_if_error`, `-covermode=atomic`, coverage `files`/`-coverprofile`, `override_commit`/`override_branch`/`override_pr`, `slug`, `report_type: test_results`, SHA-pinned `codecov/codecov-action`. Value regexes tolerate trailing YAML comments (`TestCodecovGateFieldsDetectedWithComments` asserts both files parse as actively enabled — without this the gate was vacuous: both sides carried `id-token: write  # …` and neither registered).
 - `TestLintWindowsParity` — both live workflow and embed template must define the `lint-windows` job (`Lint (Windows)` on windows-latest).
 
-Runs in pre-commit (fail-fast first step) and in CI inside the `Test` job's `go test ./...` — no standalone `Template drift` job. Action SHAs may differ intentionally.
+Runs in pre-commit (fail-fast first step) and in CI inside the `Test` job's `go test ./...` — no standalone `Template drift` job. `TestActionPinParity` also checks shared action SHAs across live workflows and embedded templates. Run `go run ./tools/pinsync` on a branch after changing live action pins; template-only actions and any scoped, reasoned pin exceptions are recorded in `internal/pinsync/pinsync.go`. Until automatic synchronization is implemented and configured, Dependabot action PRs need this command run and the resulting template changes committed before required checks can pass.
 
 **Embedded YAML must parse raw.** `TestEmbeddedYAMLParses` unmarshals every embedded `.yml/.yaml` template with `gopkg.in/yaml.v3` before substitution — GitHub rejects an invalid workflow file outright, silently killing CI on every hardened repo (this shipped broken once). Consequence: placeholders in YAML value position must be quoted (`branches: ["{{.DefaultBranch}}"]`, never bare `[{{.DefaultBranch}}]`) so the raw file parses.
 
