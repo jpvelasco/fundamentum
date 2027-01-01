@@ -93,3 +93,29 @@ func TestCodeQLSubactionsMustMatch(t *testing.T) {
 		t.Fatalf("missing CodeQL mismatch: %v", diagnostics)
 	}
 }
+
+func TestChangesRejectsInvalidWorkflows(t *testing.T) {
+	valid := "jobs:\n  x:\n    steps:\n      - uses: actions/example@" + oldSHA + "\n"
+	tests := []struct {
+		name string
+		root fstest.MapFS
+		want string
+	}{
+		{"missing live directory", fstest.MapFS{}, "read .github/workflows"},
+		{"invalid live YAML", fixtures("jobs: [", valid), "parse .github/workflows/ci.yml"},
+		{"missing jobs", fixtures("name: test\n", valid), "missing or unsupported jobs"},
+		{"invalid job", fixtures("jobs:\n  x: bad\n", valid), "unsupported job"},
+		{"invalid steps", fixtures("jobs:\n  x:\n    steps: bad\n", valid), "unsupported steps"},
+		{"invalid step", fixtures("jobs:\n  x:\n    steps:\n      - bad\n", valid), "unsupported step"},
+		{"invalid uses", fixtures("jobs:\n  x:\n    steps:\n      - uses: [bad]\n", valid), "unsupported uses"},
+		{"invalid template", fixtures(valid, "jobs: ["), "parse internal/templatefs"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, _, err := Changes(tt.root)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("got %v, want %q", err, tt.want)
+			}
+		})
+	}
+}

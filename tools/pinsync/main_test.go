@@ -20,7 +20,7 @@ func TestCommandUpdatesTemplate(t *testing.T) {
 		pinsync.TemplateDir + "/ci.yml": template,
 	} {
 		full := filepath.Join(dir, filepath.FromSlash(path))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(full, []byte(content), 0o600); err != nil {
