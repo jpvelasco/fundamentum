@@ -1,0 +1,59 @@
+name: Sync embedded action pins
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pin-sync-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: >-
+      vars.PIN_SYNC_ENABLED == 'true' &&
+      github.repository == 'jpvelasco/fundamentum' &&
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pin-sync
+    steps:
+      - name: Check out trusted default-branch code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Prepare and validate template-only changes
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          go build -o "$RUNNER_TEMP/pinsync-bot" ./tools/pinsync-bot
+          "$RUNNER_TEMP/pinsync-bot" prepare "$RUNNER_TEMP/pinsync-state.json"
+      - name: Create restricted App token
+        if: steps.prepare.outputs.changed == 'true'
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e  # v3.5.0
+        with:
+          client-id: ${{ vars.PIN_SYNC_CLIENT_ID }}
+          private-key: ${{ secrets.PIN_SYNC_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Commit the validated changes
+        if: steps.prepare.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          READ_TOKEN: ${{ github.token }}
+        run: |
+          "$RUNNER_TEMP/pinsync-bot" commit "$RUNNER_TEMP/pinsync-state.json"
